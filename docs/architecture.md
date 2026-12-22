@@ -55,6 +55,7 @@ flowchart TD
 
 - 상태 필드는 `state.py`, 도구 함수 형식은 `tools/base.py`에만 정의합니다. 바꿀 때는 셋이 합의합니다.
 - 실제 도구는 서비스 오류를 `ToolError`로 바꿔 던집니다. 다른 오류는 흐름이 처리하지 못합니다.
+- 지금 `ToolError`는 다시 시도할 수 있는 오류인지 구분하지 못합니다. [재시도 규칙](policy.md#응답-대기와-재시도)에 필요하므로, B와 C가 시작하기 전에 구분 방법을 정합니다.
 - `run_id`는 내부 실행 번호이고 LangGraph `thread_id`와 같습니다. `event_id`는 신청자가 보낸 번호입니다.
 - `wait_approval`은 재개할 때 처음부터 다시 실행됩니다. `interrupt` 앞에 외부 변경을 넣지 않습니다.
 
