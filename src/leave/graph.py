@@ -5,7 +5,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from leave.compensate import compensate
-from leave.extract import ExtractionFailed, Extractor, LeaveRequest, count_days, extract
+from leave.extract import HALF_DAY_HOURS, ExtractionFailed, Extractor, LeaveRequest, count_days, extract
 from leave.state import LeaveState
 from leave.tools.base import ToolError, Tools
 
@@ -23,7 +23,7 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
             found, attempts = extract(extractor, state["payload"]["text"])
         except ExtractionFailed as e:
             return {"status": "FAILED", "error": str(e), "llm_attempts": e.attempts}
-        days = count_days(found.start, found.end)
+        days = count_days(found.kind, found.start, found.end)
         if days == 0:
             return {"status": "FAILED", "error": "주말과 공휴일뿐이라 차감할 날이 없습니다", "llm_attempts": attempts}
         try:
@@ -33,6 +33,7 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
         return {
             "status": "PLANNED",
             "llm_attempts": attempts,
+            "kind": found.kind,
             "start": found.start.isoformat(),
             "end": found.end.isoformat(),
             "reason": found.reason,
@@ -51,6 +52,8 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
         decision = interrupt(
             {
                 "employee": state["payload"]["employee"],
+                "kind": state["kind"],
+                "hours": HALF_DAY_HOURS.get(state["kind"]),
                 "start": state["start"],
                 "end": state["end"],
                 "reason": state["reason"],
@@ -75,7 +78,12 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
     def add_calendar(state: LeaveState):
         try:
             event_id = tools.calendar.create_event(
-                state["run_id"], state["payload"]["employee"], state["start"], state["end"]
+                state["run_id"],
+                state["payload"]["employee"],
+                state["kind"],
+                state["start"],
+                state["end"],
+                HALF_DAY_HOURS.get(state["kind"]),
             )
         except ToolError as e:
             return {"status": "FAILED", "error": f"calendar: {e}"}
@@ -89,7 +97,9 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
         return {"completed_steps": state["completed_steps"] + ["ledger"]}
 
     def notify(state: LeaveState):
-        text = f"{state['payload']['employee']} 휴가 승인: {state['start']} ~ {state['end']} ({state['days']}일)"
+        hours = HALF_DAY_HOURS.get(state["kind"])
+        when = f"{state['start']} {hours[0]}~{hours[1]}" if hours else f"{state['start']} ~ {state['end']}"
+        text = f"{state['payload']['employee']} {state['kind']} 승인: {when} ({state['days']}일)"
         try:
             tools.notify.send(state["run_id"], text)
         except ToolError as e:

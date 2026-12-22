@@ -46,7 +46,7 @@ def llm_answering(*answers):
     return openai_extractor(client, "test"), sent
 
 
-GOOD = {"start": "2027-01-04", "end": "2027-01-05", "reason": "여행"}
+GOOD = {"kind": "휴가", "start": "2027-01-04", "end": "2027-01-05", "reason": "여행"}
 BAD = {"start": "다음 주 월요일"}
 
 
@@ -68,7 +68,9 @@ def test_retries_bad_format_then_succeeds():
     "answers, attempts",
     [
         ([BAD] * MAX_ATTEMPTS, MAX_ATTEMPTS),
-        ([{"start": None, "end": None, "reason": "쉬고 싶음"}], 1),
+        ([{"kind": "휴가", "start": None, "end": None, "reason": "쉬고 싶음"}], 1),
+        ([{**GOOD, "kind": None}], 1),
+        ([{**GOOD, "kind": "오전 반차"}], 1),
         ([{**GOOD, "end": "2027-01-03"}], 1),
         ([401], 1),
     ],
@@ -92,4 +94,10 @@ def test_stops_safely(answers, attempts):
     ],
 )
 def test_count_days(start, end, days):
-    assert count_days(start, end) == days
+    assert count_days("휴가", start, end) == days
+
+
+@pytest.mark.parametrize("kind", ["오전 반차", "오후 반차"])
+@pytest.mark.parametrize("day, days", [(date(2027, 1, 8), 0.5), (date(2027, 1, 9), 0), (date(2027, 2, 9), 0)])
+def test_count_half_day(kind, day, days):
+    assert count_days(kind, day, day) == days

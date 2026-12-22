@@ -35,7 +35,7 @@
    | 필드 | 종류 | 내용 |
    |---|---|---|
    | `name` | 한 줄 텍스트 | 가상 직원. `kim`, `lee` |
-   | `granted` | 숫자 | 받은 연차. `15`, `1` |
+   | `granted` | 숫자 (소수점 한 자리) | 받은 연차. `15`, `1` |
    | `deducted` | Rollup | 연결된 Deductions의 `days` 합계 |
    | `balance` | Formula | `granted - deducted` |
 
@@ -45,7 +45,7 @@
    |---|---|---|
    | `run_id` | 한 줄 텍스트 | 신청 실행 번호 |
    | `employee` | Employees 연결 | |
-   | `days` | 숫자 | 차감 일수 |
+   | `days` | 숫자 (소수점 한 자리) | 차감 일수. 반차는 `0.5` |
 
    차감은 Deductions에 한 줄 추가, 복원은 그 줄 삭제입니다. 남은 연차 숫자를 직접 고치지 않으므로 중간에 끊겨도 숫자와 기록이 어긋나지 않습니다.
 2. [토큰 만들기](https://airtable.com/create/tokens)에서 개인 액세스 토큰을 만듭니다.

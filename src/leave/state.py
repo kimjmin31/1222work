@@ -22,12 +22,13 @@ class LeaveState(TypedDict, total=False):
     payload: dict  # 받은 신청 원본 (event_id, employee, text)
     status: Status
 
+    kind: str  # "휴가", "오전 반차", "오후 반차"
     start: str  # YYYY-MM-DD
     end: str  # YYYY-MM-DD, 이날까지 휴가
     reason: str
-    days: int  # 차감할 일수
+    days: float  # 차감할 일수. 반차는 0.5
     llm_attempts: int  # LLM에 물어본 횟수
-    balance: int  # 승인 화면에 보여줄 신청 시점의 남은 연차
+    balance: float  # 승인 화면에 보여줄 신청 시점의 남은 연차
 
     approver: str
     completed_steps: list[str]  # 성공한 외부 변경: "calendar", "ledger", "notify"

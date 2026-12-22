@@ -13,7 +13,9 @@ from openai import OpenAI, OpenAIError
 
 from leave.extract import Extraction, Extractor, ExtractorUnavailable, extract
 
-INSTRUCTIONS = """휴가 신청 문장에서 시작일, 종료일, 사유를 뽑습니다.
+INSTRUCTIONS = """휴가 신청 문장에서 종류, 시작일, 종료일, 사유를 뽑습니다.
+종류는 하루 종일 쉬면 '휴가', 반나절만 쉬면 '오전 반차' 또는 '오후 반차'입니다.
+반차인데 오전인지 오후인지 알 수 없거나, 한 문장에 휴가와 반차가 섞여 있으면 종류를 null로 둡니다.
 오늘은 {today}입니다. '다음 주 월요일' 같은 표현은 오늘을 기준으로 계산합니다.
 하루만 쉬면 시작일과 종료일이 같습니다.
 날짜를 알 수 없으면 추측하지 말고 null로 둡니다. 사유가 없으면 빈 문자열로 둡니다.
@@ -51,4 +53,4 @@ def extractor_from_env() -> Extractor:
 
 if __name__ == "__main__":
     found, attempts = extract(extractor_from_env(), sys.argv[1])
-    print(f"{found.start} ~ {found.end}, 사유: {found.reason or '없음'} (시도 {attempts}번)")
+    print(f"{found.kind}, {found.start} ~ {found.end}, 사유: {found.reason or '없음'} (시도 {attempts}번)")

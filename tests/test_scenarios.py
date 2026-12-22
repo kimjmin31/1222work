@@ -79,7 +79,7 @@ def test_t3_invalid_llm_output(tools):
 
     def broken_llm(text):
         calls.append(text)
-        return Extraction.model_validate({"start": "다음 주", "end": "2027-01-05", "reason": ""})
+        return Extraction.model_validate({"kind": "휴가", "start": "다음 주", "end": "2027-01-05", "reason": ""})
 
     state = LeaveService(tools, broken_llm).submit(PAYLOAD)
     assert state["status"] == "FAILED"
