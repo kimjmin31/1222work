@@ -26,6 +26,7 @@ class LeaveState(TypedDict, total=False):
     end: str  # YYYY-MM-DD, 이날까지 휴가
     reason: str
     days: int  # 차감할 일수
+    llm_attempts: int  # LLM에 물어본 횟수
     balance: int  # 승인 화면에 보여줄 신청 시점의 남은 연차
 
     approver: str

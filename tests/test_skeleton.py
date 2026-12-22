@@ -4,7 +4,7 @@ import pytest
 
 from leave.service import LeaveService, NotWaitingError
 from leave.tools.base import ToolError
-from leave.tools.fake import fake_tools
+from leave.tools.fake import fake_extractor, fake_tools
 
 PAYLOAD = {"event_id": "e-1", "employee": "kim", "text": "2027-01-04부터 2027-01-05까지 쉬겠습니다"}
 
@@ -24,7 +24,7 @@ def fail(*args):
 )
 def test_bad_request_stops_before_approval(payload):
     tools = fake_tools()
-    state = LeaveService(tools).submit(payload)
+    state = LeaveService(tools, fake_extractor).submit(payload)
     assert state["status"] == "FAILED"
     assert state["error"]
     assert tools.calendar.events == {}
@@ -32,7 +32,7 @@ def test_bad_request_stops_before_approval(payload):
 
 def test_insufficient_balance_changes_nothing():
     tools = fake_tools()
-    service = LeaveService(tools)
+    service = LeaveService(tools, fake_extractor)
     state = service.submit({**PAYLOAD, "employee": "lee"})
     state = service.decide(state["run_id"], approved=True, approver="manager")
     assert state["status"] == "FAILED"
@@ -42,7 +42,7 @@ def test_insufficient_balance_changes_nothing():
 
 def test_decided_or_unknown_run_is_refused():
     tools = fake_tools()
-    service = LeaveService(tools)
+    service = LeaveService(tools, fake_extractor)
     run_id = service.submit(PAYLOAD)["run_id"]
     service.decide(run_id, approved=True, approver="manager")
     for target in (run_id, "unknown"):
@@ -63,7 +63,7 @@ def test_decided_or_unknown_run_is_refused():
 def test_failed_change_goes_to_a_person(monkeypatch, tool, method, done):
     tools = fake_tools()
     monkeypatch.setattr(getattr(tools, tool), method, fail)
-    service = LeaveService(tools)
+    service = LeaveService(tools, fake_extractor)
     state = service.submit(PAYLOAD)
     state = service.decide(state["run_id"], approved=True, approver="manager")
     assert state["status"] == "MANUAL_REQUIRED"

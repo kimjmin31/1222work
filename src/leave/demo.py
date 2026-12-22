@@ -3,7 +3,7 @@
 import sys
 
 from leave.service import LeaveService
-from leave.tools.fake import fake_tools
+from leave.tools.fake import fake_extractor, fake_tools
 
 
 def show(title, state, tools):
@@ -13,7 +13,7 @@ def show(title, state, tools):
 
 if __name__ == "__main__":
     tools = fake_tools()
-    service = LeaveService(tools)
+    service = LeaveService(tools, fake_extractor)
     state = service.submit(
         {"event_id": "demo-1", "employee": "kim", "text": "2027-01-04부터 2027-01-05까지 개인 사정으로 쉬겠습니다"}
     )

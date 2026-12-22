@@ -5,12 +5,12 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from leave.compensate import compensate
-from leave.extract import LeaveRequest, count_days, extract
+from leave.extract import ExtractionFailed, Extractor, LeaveRequest, count_days, extract
 from leave.state import LeaveState
 from leave.tools.base import ToolError, Tools
 
 
-def build_graph(tools: Tools, checkpointer: BaseCheckpointSaver):
+def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpointSaver):
     def validate(state: LeaveState):
         try:
             LeaveRequest.model_validate(state["payload"])
@@ -20,16 +20,23 @@ def build_graph(tools: Tools, checkpointer: BaseCheckpointSaver):
 
     def plan(state: LeaveState):
         try:
-            found = extract(state["payload"]["text"])
+            found, attempts = extract(extractor, state["payload"]["text"])
+        except ExtractionFailed as e:
+            return {"status": "FAILED", "error": str(e), "llm_attempts": e.attempts}
+        days = count_days(found.start, found.end)
+        if days == 0:
+            return {"status": "FAILED", "error": "주말과 공휴일뿐이라 차감할 날이 없습니다", "llm_attempts": attempts}
+        try:
             balance = tools.ledger.get_balance(state["payload"]["employee"])
-        except (ValueError, ToolError) as e:
-            return {"status": "FAILED", "error": str(e)}
+        except ToolError as e:
+            return {"status": "FAILED", "error": str(e), "llm_attempts": attempts}
         return {
             "status": "PLANNED",
+            "llm_attempts": attempts,
             "start": found.start.isoformat(),
             "end": found.end.isoformat(),
             "reason": found.reason,
-            "days": count_days(found.start, found.end),
+            "days": days,
             "balance": balance,
         }
 
@@ -38,6 +45,9 @@ def build_graph(tools: Tools, checkpointer: BaseCheckpointSaver):
 
     def wait_approval(state: LeaveState):
         # 재개하면 이 함수가 처음부터 다시 실행되므로 interrupt 앞에 외부 변경을 넣지 않습니다.
+        risks = ["Slack 알림은 보낸 뒤 되돌릴 수 없습니다"]
+        if state["balance"] < state["days"]:
+            risks.append("남은 연차가 부족해 승인해도 처리되지 않습니다")
         decision = interrupt(
             {
                 "employee": state["payload"]["employee"],
@@ -47,6 +57,7 @@ def build_graph(tools: Tools, checkpointer: BaseCheckpointSaver):
                 "days": state["days"],
                 "balance": state["balance"],
                 "planned": ["캘린더 등록", "연차 차감", "Slack 알림"],
+                "risks": risks,
             }
         )
         status = "EXECUTING" if decision["approved"] else "REJECTED"

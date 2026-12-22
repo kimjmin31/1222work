@@ -1,5 +1,8 @@
 """메모리에만 저장하는 가짜 도구. 외부 서비스에 연결하지 않습니다."""
 
+import re
+
+from leave.extract import Extraction
 from leave.tools.base import ToolError, Tools
 # TODO(B): 이 형식대로 Google Calendar, Airtable, Slack 연동을 같은 폴더의 새 파일에 만듭니다.
 
@@ -48,6 +51,12 @@ class FakeNotify:
 
     def send(self, run_id, text):
         self.messages.append(text)
+
+
+def fake_extractor(text: str) -> Extraction:
+    """LLM 대신 문장에 적힌 YYYY-MM-DD 날짜만 읽습니다."""
+    dates = re.findall(r"\d{4}-\d{2}-\d{2}", text)
+    return Extraction(start=dates[0] if dates else None, end=dates[-1] if dates else None, reason=text)
 
 
 def fake_tools() -> Tools:
