@@ -96,6 +96,20 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
             return {"status": "FAILED", "error": f"ledger: {e}"}
         return {"completed_steps": state["completed_steps"] + ["ledger"]}
 
+    def verify(state: LeaveState):
+        """되돌릴 수 없는 Slack을 보내기 전에, 캘린더와 연차가 실제로 바뀌었는지 다시 조회합니다."""
+        try:
+            if tools.calendar.find_event(state["run_id"]) != state["calendar_event_id"]:
+                return {"status": "MANUAL_REQUIRED", "error": "verify: calendar에서 등록한 일정을 찾지 못했습니다"}
+        except ToolError as e:
+            return {"status": "MANUAL_REQUIRED", "error": f"verify: calendar: {e}"}
+        try:
+            if not tools.ledger.is_deducted(state["run_id"]):
+                return {"status": "MANUAL_REQUIRED", "error": "verify: ledger에서 차감 기록을 찾지 못했습니다"}
+        except ToolError as e:
+            return {"status": "MANUAL_REQUIRED", "error": f"verify: ledger: {e}"}
+        return {}
+
     def notify(state: LeaveState):
         hours = HALF_DAY_HOURS.get(state["kind"])
         when = f"{state['start']} {hours[0]}~{hours[1]}" if hours else f"{state['start']} ~ {state['end']}"
@@ -111,7 +125,17 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
         return lambda state: on_fail if state["status"] == "FAILED" else next_node
 
     g = StateGraph(LeaveState)
-    for node in (validate, plan, request_approval, wait_approval, recheck_balance, add_calendar, deduct_leave, notify):
+    for node in (
+        validate,
+        plan,
+        request_approval,
+        wait_approval,
+        recheck_balance,
+        add_calendar,
+        deduct_leave,
+        verify,
+        notify,
+    ):
         g.add_node(node.__name__, node)
     g.add_node("compensate", lambda state: compensate(state, tools))
 
@@ -126,7 +150,10 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
     )
     g.add_conditional_edges("recheck_balance", go("add_calendar"), ["add_calendar", END])
     g.add_conditional_edges("add_calendar", go("deduct_leave", "compensate"), ["deduct_leave", "compensate"])
-    g.add_conditional_edges("deduct_leave", go("notify", "compensate"), ["notify", "compensate"])
+    g.add_conditional_edges("deduct_leave", go("verify", "compensate"), ["verify", "compensate"])
+    g.add_conditional_edges(
+        "verify", lambda state: END if state["status"] == "MANUAL_REQUIRED" else "notify", ["notify", END]
+    )
     g.add_edge("notify", END)
     g.add_edge("compensate", END)
     return g.compile(checkpointer=checkpointer)

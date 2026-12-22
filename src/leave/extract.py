@@ -68,7 +68,7 @@ def extract(extractor: Extractor, text: str) -> tuple[Extraction, int]:
 
 
 def count_days(kind: str, start: date, end: date) -> float:
-    """차감할 연차 일수. 반차는 0.5일입니다. 주말과 한국 공휴일은 뺍니다 (임시 규칙, docs/problem.md)."""
+    """차감할 연차 일수. 반차는 0.5일입니다. 주말과 한국 공휴일은 뺍니다 (docs/problem.md)."""
     korean_holidays = holidays.KR()
     days = (start + timedelta(n) for n in range((end - start).days + 1))
     working_days = sum(day.weekday() < 5 and day not in korean_holidays for day in days)

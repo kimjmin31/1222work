@@ -12,12 +12,13 @@ flowchart TD
   wait_approval -- 승인 --> recheck_balance[recheck_balance<br>남은 연차 재확인]
   recheck_balance --> add_calendar[add_calendar]
   add_calendar --> deduct_leave[deduct_leave]
-  deduct_leave --> notify[notify]
+  deduct_leave --> verify[verify<br>캘린더·연차 재조회]
+  verify --> notify[notify]
   notify --> OK([SUCCEEDED])
   validate & plan & recheck_balance -- 실패 --> F([FAILED<br>외부 변경 없음])
   add_calendar & deduct_leave -- 실패 --> compensate[compensate]
   compensate --> C([COMPENSATED / MANUAL_REQUIRED])
-  notify -- 실패 --> M([MANUAL_REQUIRED])
+  verify & notify -- 실패 --> M([MANUAL_REQUIRED])
 ```
 
 ## LLM 단계
@@ -38,6 +39,13 @@ flowchart TD
 | 없는 신청 번호 | 404 | - |
 | 이미 처리된 신청 | 409 | 그대로 |
 | 승인 대기 중인 신청 | 200 | 승인이면 실행, 거절이면 `REJECTED` |
+
+## 확인 단계
+
+- 도구가 성공했다고 답해도 `verify`에서 `find_event`와 `is_deducted`로 다시 조회합니다. 둘 다 맞아야 Slack을 보내고 `SUCCEEDED`로 끝냅니다.
+- 조회 결과가 다르거나 조회하지 못하면 원인을 알 수 없으므로, 자동으로 되돌리지 않고 `MANUAL_REQUIRED`로 끝냅니다. Slack은 보내지 않습니다.
+- 일정과 차감 기록이 있는지만 봅니다. 날짜와 일수가 맞는지는 비교하지 않습니다.
+- Slack 봇에는 조회 권한이 없어 전송 응답만 확인합니다.
 
 ## 보상 단계
 

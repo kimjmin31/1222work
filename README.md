@@ -52,7 +52,7 @@ http://127.0.0.1:8000/docs 에서 **Authorize**에 토큰을 넣고, 화면에 �
 
 ## 문서
 
-- [문제 정의](docs/problem.md), [승인·복구 정책](docs/policy.md): **[합의 필요]** 항목을 먼저 정합니다.
+- [문제 정의](docs/problem.md), [승인·복구 정책](docs/policy.md)
 - [외부 서비스 계정 준비](docs/accounts.md)
 - [구조와 약속](docs/architecture.md)
 - [시험 계획과 판정표](docs/test-plan.md)
