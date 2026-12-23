@@ -20,7 +20,7 @@ B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 
 
 | ID | 하는 방법 | 실제로 부르는 것 | 일부러 낸 실패 | 통과 기준 |
 |---|---|---|---|---|
-| T4 | `python tests/scenarios/send_twice.py kim "2027-01-04부터 2027-01-05까지 쉬겠습니다"` → 승인 → 같은 명령으로 한 번 더 | 캘린더, Airtable, Slack | 없음 | 세 응답의 `run_id`가 같고, 일정 1, 차감 1줄, 메시지 1 |
+| T4 | `python tests/scenarios/send_twice.py kim "2027-01-04부터 2027-01-05까지 쉬겠습니다"`(두 번 보냄) → 승인 화면에서 승인 → `python tests/scenarios/send_twice.py --again`(저장한 같은 본문을 한 번 더) | 캘린더, Airtable, Slack | 없음 | 세 응답의 `run_id`가 같고, 일정 1, 차감 1줄, 메시지 1 |
 | T6 | A의 실패 장치로 "일정 등록 뒤 응답 끊김"을 켜고 신청 → 승인 | 캘린더 등록은 실제 | 응답 끊김 (실패 장치) | 일정 1개, `SUCCEEDED` |
 | T7 | A의 실패 장치로 "연차 차감 실패"를 켜고 신청 → 승인 | 캘린더 등록과 삭제, Airtable 조회 | 차감 실패 (실패 장치) | `COMPENSATED`, 캘린더에 일정 없음, 연차 그대로 |
 | T8 | "연차 차감 실패"와 "일정 삭제 실패"를 켜고 신청 → 승인 | 캘린더 등록, Airtable 조회 | 차감, 삭제 실패 (실패 장치) | `MANUAL_REQUIRED`, 일정이 남고 `error`에 남은 일. 끝나면 [runbook](runbook.md)대로 일정을 직접 지움 |
