@@ -21,6 +21,20 @@ flowchart TD
   verify & notify -- 실패 --> M([MANUAL_REQUIRED])
 ```
 
+## 신청 단계
+
+- `POST /webhooks/leave`로 `event_id`, `employee`, `text`를 받습니다.
+- 본문 전체를 `WEBHOOK_SECRET`으로 서명한 값을 `X-Signature: sha256=...` 헤더에 넣어야 합니다 (HMAC-SHA256).
+
+| 요청 | 응답 | 신청 |
+|---|---|---|
+| 서명이 없거나 틀림, 본문이 바뀜 | 401 | 만들지 않음 |
+| JSON 객체가 아님 | 400 | 만들지 않음 |
+| 빠진 값이 있음 | 200, `FAILED` | 실패로 기록 |
+| 정상 | 200, `WAITING_APPROVAL` | 승인 대기 |
+
+- 서명만으로는 같은 요청을 다시 보내는 것을 막지 못합니다. `event_id`로 막아야 합니다 (담당: C).
+
 ## LLM 단계
 
 - LLM은 종류(휴가, 오전 반차, 오후 반차), 시작일, 종료일, 사유만 뽑습니다. 차감 일수는 규칙으로 계산하고, 승인 여부와 실행할 도구는 LLM이 정하지 않습니다.

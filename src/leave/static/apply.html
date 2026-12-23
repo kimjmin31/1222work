@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>휴가 신청</title>
+<link rel="stylesheet" href="/static/common.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-row">
+    <div class="brand"><svg aria-hidden="true"><use href="/static/icons.svg#sunrise"/></svg>휴가 관리</div>
+    <span id="mode" hidden><svg aria-hidden="true"><use href="/static/icons.svg#flask"/></svg></span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="banner">
+    <h1>휴가 신청</h1>
+    <p>휴가 일정을 적어 승인을 요청하세요.</p>
+  </div>
+  <div class="workspace">
+    <form id="apply" class="panel" aria-labelledby="apply-title">
+      <h2 id="apply-title"><svg aria-hidden="true"><use href="/static/icons.svg#write"/></svg>신청서 작성</h2>
+      <label for="employee">직원 이름</label>
+      <div class="field">
+        <svg aria-hidden="true"><use href="/static/icons.svg#user"/></svg>
+        <input id="employee" value="kim" placeholder="이름을 입력하세요" required>
+      </div>
+      <div class="label-row">
+        <label for="text">신청 내용</label>
+        <button id="example" type="button" hidden>예시 넣기</button>
+      </div>
+      <textarea id="text" rows="4" aria-describedby="hint" placeholder="휴가 날짜와 내용을 입력하세요." required></textarea>
+      <div class="help">
+        <svg aria-hidden="true"><use href="/static/icons.svg#info"/></svg>
+        <p class="note" id="hint"></p>
+      </div>
+      <button class="main submit" type="submit">
+        <svg aria-hidden="true"><use href="/static/icons.svg#send"/></svg>
+        <span>휴가 신청하기</span>
+      </button>
+      <p class="message" id="message" role="status"></p>
+    </form>
+    <section class="panel history" aria-labelledby="history-title">
+      <h2 id="history-title"><svg aria-hidden="true"><use href="/static/icons.svg#history"/></svg>내가 보낸 신청 <span class="count" id="count"></span></h2>
+      <p class="note">이 탭에서 보낸 신청만 보입니다.</p>
+      <div class="empty" id="empty" hidden>
+        <svg aria-hidden="true"><use href="/static/icons.svg#inbox"/></svg>
+        <h3>아직 보낸 신청이 없어요</h3>
+        <p class="note">신청 후 여기에서 처리 상태를 확인하세요.</p>
+      </div>
+      <div id="list" aria-live="polite"></div>
+    </section>
+  </div>
+</main>
+<script src="/static/common.js"></script>
+<script>
+const LABEL = { ...STATUS, REJECTED: '거절됨', MANUAL_REQUIRED: '관리자 확인 중', COMPENSATED: '처리하지 못함' };
+const EXAMPLE = '2027-01-04부터 2027-01-05까지 쉬겠습니다.';
+let mine = JSON.parse(sessionStorage.getItem('mine') || '[]');
+let shown = '';
+
+function say(text, ok) { $('message').textContent = text; $('message').className = ok ? 'message ok' : 'message'; }
+
+async function refresh() {
+  const found = await Promise.all(mine.map(id => call('/web/requests/' + id).catch(e => { if (e.status !== 404) throw e; })));
+  const next = JSON.stringify(found);
+  if (next === shown) return;
+  shown = next;
+  // 서버를 껐다 켜면 예전 신청이 사라지므로 404인 것은 건너뜁니다.
+  const requests = found.filter(Boolean);
+  $('empty').hidden = requests.length > 0;
+  $('count').textContent = requests.length;
+  $('list').replaceChildren(...requests.map(r => card(r, LABEL[r.status] ?? '처리 중', [
+    ['기간', period(r)], ['차감', r.days && `${r.days}일`], ['이유', r.error, 'error'],
+  ])));
+}
+
+function updateExample() {
+  $('example').disabled = $('text').value.trim() !== '';
+}
+$('text').oninput = updateExample;
+$('example').onclick = () => {
+  if (!$('text').value.trim()) $('text').value = EXAMPLE;
+  updateExample();
+  $('text').focus();
+};
+
+$('apply').onsubmit = async e => {
+  e.preventDefault();
+  const button = $('apply').querySelector('[type=submit]');
+  button.disabled = true; say('신청 내용을 읽고 있습니다…', true);
+  try {
+    const { body, signature } = await call('/web/sign', { method: 'POST', body: JSON.stringify({ employee: $('employee').value.trim(), text: $('text').value.trim() }) });
+    const result = await call('/webhooks/leave', { method: 'POST', body, headers: { 'X-Signature': signature } });
+    mine.unshift(result.run_id); sessionStorage.setItem('mine', JSON.stringify(mine));
+    if (result.status === 'WAITING_APPROVAL') { say('휴가 신청을 보냈습니다.', true); $('text').value = ''; updateExample(); }
+    else say('신청을 처리하지 못했습니다. ‘내가 보낸 신청’에서 이유를 확인하세요.');
+    await refresh();
+  } catch (error) { say(error.message); }
+  button.disabled = false;
+};
+showMode().then(real => {
+  $('text').placeholder = '예) ' + (real ? '다음 주 월요일 오전 반차 쓰겠습니다.' : EXAMPLE);
+  $('hint').textContent = real ? '반차를 신청할 때는 오전이나 오후를 함께 적어 주세요.' : '날짜는 2027-01-04 형식으로, 반차는 ‘오전 반차’ 또는 ‘오후 반차’로 적어 주세요.';
+  $('example').hidden = real;
+  updateExample();
+}).catch(e => say(e.message));
+refresh().catch(e => say(e.message));
+// 뒤로 가기로 복원된 화면에도 이 탭에서 새로 보낸 신청을 표시합니다.
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  mine = JSON.parse(sessionStorage.getItem('mine') || '[]');
+  updateExample();
+  refresh().catch(e => say(e.message));
+});
+setInterval(() => { if (mine.length && !document.hidden) refresh().catch(e => say(e.message)); }, 3000);
+</script>
+</body>
+</html>

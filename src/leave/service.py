@@ -21,12 +21,13 @@ class LeaveService:
         # 메모리에만 저장하므로 프로그램을 끄면 승인 대기 중인 신청이 사라집니다.
         self.graph = build_graph(tools, extractor, InMemorySaver())
         self._decide_lock = threading.Lock()
+        self.run_ids: list[str] = []  # 받은 순서. 화면의 목록에 씁니다.
 
     def submit(self, payload: dict) -> LeaveState:
         """신청을 받아 승인 대기까지 진행합니다."""
-        # TODO(B): 이 함수를 부르기 전에 웹훅 서명을 검증합니다.
         # TODO(C): 같은 event_id가 이미 있으면 새로 실행하지 않고 기존 신청을 돌려줍니다.
         run_id = str(uuid.uuid4())
+        self.run_ids.append(run_id)
         self.graph.invoke(
             {"run_id": run_id, "payload": payload, "status": "RECEIVED", "completed_steps": []},
             self._config(run_id),

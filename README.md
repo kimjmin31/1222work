@@ -2,7 +2,7 @@
 
 휴가 신청을 받아 관리자 승인을 거친 뒤 Google Calendar 등록, Airtable 연차 차감, Slack 알림을 처리합니다.
 
-**진행 상황:** 흐름, LLM 추출, 승인 API, 결과 재조회를 만들었고 업무 규칙을 확정했습니다. 캘린더, Airtable, Slack은 아직 가짜 도구이고, 실패했을 때 되돌리는 기능은 없습니다.
+**진행 상황:** 흐름, LLM 추출, 승인 API, 결과 재조회를 만들었고 업무 규칙을 확정했습니다. 신청 웹훅과 캘린더, Airtable, Slack 연동도 만들었습니다. 다만 실패했을 때 되돌리는 기능은 없습니다.
 
 ## 실행
 
@@ -16,15 +16,32 @@ python -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-### 승인 API 실행
+### 신청·승인 화면 실행
 
-`.env.example`을 `.env`로 복사해 `APPROVER_TOKEN`을 정한 뒤 실행합니다. 가짜 도구와 시험용 신청 한 건으로 시작합니다.
+`.env.example`을 `.env`로 복사해 `APPROVER_TOKEN`과 `WEBHOOK_SECRET`을 정한 뒤 실행합니다. 가짜 도구와 시험용 신청 한 건으로 시작합니다.
 
 ```powershell
 .venv\Scripts\python -m leave.serve
 ```
 
-http://127.0.0.1:8000/docs 에서 **Authorize**에 토큰을 넣고, 화면에 출력된 신청 번호로 조회하고 승인합니다.
+- 신청: http://127.0.0.1:8000 (로그인 없음. 이 브라우저 탭에서 보낸 신청의 결과만 보임)
+- 승인: http://127.0.0.1:8000/approve (`APPROVER_TOKEN` 값으로 로그인. 전체 신청이 보임)
+
+신청 화면은 직원을 확인하지 않아 다른 사람 이름으로도 신청할 수 있습니다. 그래서 서버는 이 컴퓨터에서만 접속되게 열고, 승인자가 신청자를 확인합니다. API를 직접 부르려면 http://127.0.0.1:8000/docs 를 엽니다.
+
+실제 LLM, 캘린더, Airtable, Slack으로 실행하려면 [계정 준비](docs/accounts.md)대로 `.env`를 모두 채우고 `--real`을 붙입니다. 이때는 시험용 신청을 넣지 않으므로 화면이나 아래 웹훅으로 신청합니다. **승인하면 실제로 바뀝니다.**
+
+```powershell
+.venv\Scripts\python -m leave.serve --real
+```
+
+### 터미널에서 웹훅으로 신청 보내기
+
+서버를 켜 둔 채 다른 터미널에서 실행합니다. 본문에 서명해서 보내고 신청 번호와 상태를 출력합니다. `--real` 없이 켠 서버는 가짜 LLM을 쓰므로 날짜를 `YYYY-MM-DD`로 적습니다.
+
+```powershell
+.venv\Scripts\python -m leave.webhook kim "2027-01-04부터 2027-01-05까지 쉬겠습니다"
+```
 
 ### LLM 추출 확인
 
@@ -36,15 +53,13 @@ http://127.0.0.1:8000/docs 에서 **Authorize**에 토큰을 넣고, 화면에 �
 
 ## 나눠서 할 일
 
-흐름, LLM 추출, 연차 계산, 승인 API는 끝났습니다. 남은 일은 아래와 같습니다. `TODO(B)`, `TODO(C)`를 검색하면 코드에서 바꿀 위치가 나옵니다.
+흐름, LLM 추출, 연차 계산, 승인 API, 신청 웹훅, 외부 서비스 연동은 끝났습니다. 남은 일은 아래와 같습니다. `TODO(B)`, `TODO(C)`를 검색하면 코드에서 바꿀 위치가 나옵니다.
 
 | 담당 | 할 일 | 위치 |
 |---|---|---|
 | A | 감사로그, 실패를 일부러 내는 장치 | 새 파일 |
 | A | 결과 보고서 | `report.md` (새 파일) |
 | A | 재실행 준비, 보안 점검, 합치기와 제출 | `README.md`, 태그 `ax1-project4-submit` |
-| B | 캘린더, Airtable, Slack 연동과 취소·복원 | `src/leave/tools/`에 새 파일. 형식은 `base.py` |
-| B | 신청 웹훅과 서명 검증, 실제 도구 연결 | 새 파일에서 `submit` 호출, `src/leave/serve.py`에 연결 |
 | B | 도구 명세, 복구 안내서 | `docs/`에 새 파일. 안내서는 `docs/runbook.md` |
 | C | 같은 신청 재수신 차단 | `src/leave/service.py`의 `submit` |
 | C | 응답 지연과 재시도 | 새 파일. 기준은 `docs/policy.md` |

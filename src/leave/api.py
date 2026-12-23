@@ -14,7 +14,8 @@ class Decision(BaseModel):
     approved: bool
 
 
-def create_app(service: LeaveService, approver_name: str, approver_token: str) -> FastAPI:
+def require_approver(approver_name: str, approver_token: str):
+    """승인자만 통과시키는 확인 함수를 만듭니다. 승인 API와 화면(web.py)이 함께 씁니다."""
     if not approver_token:
         raise ValueError("APPROVER_TOKEN이 비어 있습니다")
 
@@ -23,6 +24,12 @@ def create_app(service: LeaveService, approver_name: str, approver_token: str) -
         if not secrets.compare_digest(credentials.credentials.encode(), approver_token.encode()):
             raise HTTPException(401, "승인 권한이 없습니다")
         return approver_name
+
+    return approver
+
+
+def create_app(service: LeaveService, approver_name: str, approver_token: str) -> FastAPI:
+    approver = require_approver(approver_name, approver_token)
 
     def view(run_id: str) -> dict:
         state = service.get(run_id)
