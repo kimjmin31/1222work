@@ -14,6 +14,17 @@
 | T7 | 일정 등록 후 연차 차감 실패 | `COMPENSATED` | 등록한 일정 삭제, 연차 그대로 | C |
 | T8 | T7에서 일정 삭제도 실패 | `MANUAL_REQUIRED` | 일정이 남고, 남은 일이 기록됨 | C |
 
+## C 시험의 실제 서비스 실행 절차
+
+B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 위 판정표에 새 줄로 추가합니다. 각 시험 전후에 캘린더, Airtable(Employees, Deductions), Slack 채널 화면을 캡처합니다. 토큰과 키가 화면에 나오지 않게 합니다.
+
+| ID | 하는 방법 | 실제로 부르는 것 | 일부러 낸 실패 | 통과 기준 |
+|---|---|---|---|---|
+| T4 | `python tests/scenarios/send_twice.py kim "2027-01-04부터 2027-01-05까지 쉬겠습니다"` → 승인 → 같은 명령으로 한 번 더 | 캘린더, Airtable, Slack | 없음 | 세 응답의 `run_id`가 같고, 일정 1, 차감 1줄, 메시지 1 |
+| T6 | A의 실패 장치로 "일정 등록 뒤 응답 끊김"을 켜고 신청 → 승인 | 캘린더 등록은 실제 | 응답 끊김 (실패 장치) | 일정 1개, `SUCCEEDED` |
+| T7 | A의 실패 장치로 "연차 차감 실패"를 켜고 신청 → 승인 | 캘린더 등록과 삭제, Airtable 조회 | 차감 실패 (실패 장치) | `COMPENSATED`, 캘린더에 일정 없음, 연차 그대로 |
+| T8 | "연차 차감 실패"와 "일정 삭제 실패"를 켜고 신청 → 승인 | 캘린더 등록, Airtable 조회 | 차감, 삭제 실패 (실패 장치) | `MANUAL_REQUIRED`, 일정이 남고 `error`에 남은 일. 끝나면 [runbook](runbook.md)대로 일정을 직접 지움 |
+
 ## 실행 결과
 
 실패한 기록도 지우지 않고 다음 줄에 재시험을 추가합니다.
@@ -21,5 +32,6 @@
 | ID | 일시 | 실행한 사람 | run_id | 실제 결과 | 실제 API / Mock | 통과 |
 |---|---|---|---|---|---|---|
 | T4 | 2026-12-23 | C | 테스트마다 새로 만듦 | 같은 `event_id` 재전송(대기 중, `SUCCEEDED` 뒤), 동시 5건 모두 같은 `run_id`. 일정 1, 차감 1, 알림 1 | Mock (`test_t4_*`) | 통과 |
+| T6 | 2026-12-23 | C | 테스트마다 새로 만듦 | 일정 등록 후 응답 끊김 → 조회로 확인해 `SUCCEEDED`, 재등록 0회. 차감 503 두 번 → 1초·2초 쉬고 성공. 계속 실패 → `COMPENSATED`. 결과 불명확+조회 실패 → 재차감 없이 `MANUAL_REQUIRED`. Slack 응답 끊김 → 재전송 없이 `MANUAL_REQUIRED`, 휴가 유지 | Mock (`test_t6_*`, `tests/test_retry.py`), 실패 주입: 각 도구 함수 | 통과 |
 | T7 | 2026-12-23 | C | 테스트마다 새로 만듦 | 차감 실패 주입 → `COMPENSATED`, 일정 재조회 없음, 연차 15 | Mock (`test_t7_*`), 실패 주입: `ledger.deduct` | 통과 |
 | T8 | 2026-12-23 | C | 테스트마다 새로 만듦 | 차감 실패 + 일정 삭제 실패 주입 → `MANUAL_REQUIRED`, 일정 남음, 남은 일 기록 | Mock (`test_t8_*`), 실패 주입: `ledger.deduct`, `calendar.delete_event` | 통과 |

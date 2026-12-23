@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 
 from leave.api import create_app
 from leave.llm import extractor_from_env
+from leave.retry import with_retry
 from leave.service import LeaveService
 from leave.tools.airtable import ledger_from_env
 from leave.tools.base import Tools
@@ -27,6 +28,8 @@ if __name__ == "__main__":
     real = "--real" in sys.argv
     if real:
         tools = Tools(calendar_from_env(), ledger_from_env(), notify_from_env())
+        # A의 실패 장치는 이 줄 위에서 tools를 감쌉니다. 재시도는 가장 바깥이어야 합니다 (leave/retry.py).
+        tools = with_retry(tools)
         service = LeaveService(tools, extractor_from_env())
     else:
         service = LeaveService(fake_tools(), fake_extractor)
