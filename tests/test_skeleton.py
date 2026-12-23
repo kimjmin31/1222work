@@ -53,19 +53,20 @@ def test_decided_or_unknown_run_is_refused():
 
 
 @pytest.mark.parametrize(
-    "tool, method, done",
+    "tool, method, done, status",
     [
-        ("calendar", "create_event", []),
-        ("ledger", "deduct", ["calendar"]),
-        ("notify", "send", ["calendar", "ledger"]),
+        # 캘린더, 연차가 실패하면 되돌립니다. Slack만 실패하면 휴가는 유지하고 사람에게 넘깁니다 (docs/policy.md).
+        ("calendar", "create_event", [], "COMPENSATED"),
+        ("ledger", "deduct", ["calendar"], "COMPENSATED"),
+        ("notify", "send", ["calendar", "ledger"], "MANUAL_REQUIRED"),
     ],
 )
-def test_failed_change_goes_to_a_person(monkeypatch, tool, method, done):
+def test_failed_change_is_undone_or_goes_to_a_person(monkeypatch, tool, method, done, status):
     tools = fake_tools()
     monkeypatch.setattr(getattr(tools, tool), method, fail)
     service = LeaveService(tools, fake_extractor)
     state = service.submit(PAYLOAD)
     state = service.decide(state["run_id"], approved=True, approver="manager")
-    assert state["status"] == "MANUAL_REQUIRED"
+    assert state["status"] == status
     assert state["completed_steps"] == done
     assert tool in state["error"]

@@ -20,3 +20,6 @@
 
 | ID | 일시 | 실행한 사람 | run_id | 실제 결과 | 실제 API / Mock | 통과 |
 |---|---|---|---|---|---|---|
+| T4 | 2026-12-23 | C | 테스트마다 새로 만듦 | 같은 `event_id` 재전송(대기 중, `SUCCEEDED` 뒤), 동시 5건 모두 같은 `run_id`. 일정 1, 차감 1, 알림 1 | Mock (`test_t4_*`) | 통과 |
+| T7 | 2026-12-23 | C | 테스트마다 새로 만듦 | 차감 실패 주입 → `COMPENSATED`, 일정 재조회 없음, 연차 15 | Mock (`test_t7_*`), 실패 주입: `ledger.deduct` | 통과 |
+| T8 | 2026-12-23 | C | 테스트마다 새로 만듦 | 차감 실패 + 일정 삭제 실패 주입 → `MANUAL_REQUIRED`, 일정 남음, 남은 일 기록 | Mock (`test_t8_*`), 실패 주입: `ledger.deduct`, `calendar.delete_event` | 통과 |
