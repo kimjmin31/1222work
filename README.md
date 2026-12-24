@@ -80,6 +80,10 @@ $env:FAULT_AT="ledger_deduct"; .venv\Scripts\python -m leave.serve
 성공 여부, 걸린 시간, 재시도 횟수, 만들어진 일정 ID, 승인자와 승인·거절, 오류, 되돌리기 결과.
 
 **남기지 않는 것** — 토큰과 비밀값, 신청 문장과 사유. 직원 이름은 `kim` → `k**`로 가립니다.
+오류 문구도 원문을 쓰지 않습니다. 입력 오류는 칸 이름과 오류 종류만(`event_id: missing`),
+AI 형식 오류는 `llm: 추출 실패`만 남기고, 도구가 돌려준 문구에서는 이름을 가립니다.
+원문은 승인 화면과 API에만 남습니다.
+
 `logs/`는 Git에서 제외되어 있습니다. 제출 방법은 [정해야 할 것](docs/decisions.md)의 D3에서 정합니다.
 
 ## 나눠서 할 일
@@ -105,5 +109,9 @@ $env:FAULT_AT="ledger_deduct"; .venv\Scripts\python -m leave.serve
 - [문제 정의](docs/problem.md), [승인·복구 정책](docs/policy.md)
 - [외부 서비스 계정 준비](docs/accounts.md)
 - [구조와 약속](docs/architecture.md)
-- [시험 계획과 판정표](docs/test-plan.md)
+- [외부 도구 계약](docs/tools.md): 도구별 입출력, 권한, 재시도 오류, 성공 확인, 되돌리기
+- [운영 절차](docs/runbook.md): 재시도, 수동 복구(`MANUAL_REQUIRED`) 처리 순서
+- [C 시연 대본](docs/demo-c.md): 발표 영상에서 T4·T6·T7·T8과 재시작을 보여 주는 순서
+- [정해야 할 것과 결정 기록](docs/decisions.md)
+- [시험 계획과 판정표](docs/test-plan.md), [시나리오 원본 결과](tests/scenarios/results/) (`tests/scenarios/run.py`로 만듦)
 - [기여 기록](contributions.md)

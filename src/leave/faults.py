@@ -72,6 +72,17 @@ class Faults:
         return f"[주의] 실패 장치가 켜져 있습니다. {how} 실패합니다 -> {where}"
 
 
+def _fault(message: str, retryable: bool) -> ToolError:
+    """일부러 낸 실패. C의 재시도가 문구 대신 retryable을 보고 판단합니다 (leave/retry.py의 classify).
+
+    응답 끊김(T6)은 다시 시도할 수 있는 오류로, 차감·삭제 실패(T7, T8)는 다시 시도하지 않는 오류로 냅니다.
+    차감 실패를 다시 시도할 수 있게 내면 once 방식에서는 두 번째 시도가 성공해 T7이 되돌리기까지 가지 않습니다.
+    """
+    error = ToolError(f"일부러 낸 실패: {message}")
+    error.retryable = retryable
+    return error
+
+
 class FaultyCalendar:
     def __init__(self, inner, faults: Faults):
         self._inner, self._faults = inner, faults
@@ -84,12 +95,12 @@ class FaultyCalendar:
         # "처리됐는지 조회해서 이어 가기"를 시험할 수 없어 T6이 성립하지 않습니다.
         event_id = self._inner.create_event(run_id, employee, kind, start, end, hours)
         if self._faults.hit("calendar_timeout"):
-            raise ToolError("일부러 낸 실패: 일정은 등록됐지만 응답이 끊겼습니다")
+            raise _fault("일정은 등록됐지만 응답이 끊겼습니다", retryable=True)
         return event_id
 
     def delete_event(self, event_id):
         if self._faults.hit("calendar_delete"):
-            raise ToolError("일부러 낸 실패: 일정을 지우지 못했습니다")
+            raise _fault("일정을 지우지 못했습니다", retryable=False)
         self._inner.delete_event(event_id)
 
 
@@ -106,7 +117,7 @@ class FaultyLedger:
     def deduct(self, run_id, employee, days):
         # 차감하기 전에 실패합니다. 차감한 뒤 실패하면 T7의 "연차가 그대로"가 성립하지 않습니다.
         if self._faults.hit("ledger_deduct"):
-            raise ToolError("일부러 낸 실패: 연차를 차감하지 못했습니다")
+            raise _fault("연차를 차감하지 못했습니다", retryable=False)
         self._inner.deduct(run_id, employee, days)
 
     def restore(self, run_id, employee, days):

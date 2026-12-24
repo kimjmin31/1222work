@@ -6,8 +6,9 @@ import time
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from pydantic import ValidationError
 
-from leave.audit import NODE_CALLS, NullAudit, mask
+from leave.audit import NODE_CALLS, NullAudit, mask, reset_retries, safe_error, take_retries
 from leave.compensate import compensate
 from leave.extract import HALF_DAY_HOURS, ExtractionFailed, Extractor, LeaveRequest, count_days, extract
 from leave.state import LeaveState
@@ -26,9 +27,12 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
 
         @functools.wraps(node)
         def run(state: LeaveState):
+            reset_retries()  # 이 단계에서 도구를 몇 번 다시 불렀는지 셉니다
             started = time.perf_counter()
             result = node(state)  # interrupt로 멈추면 여기서 빠져나가므로 줄이 남지 않습니다
             tool, action = NODE_CALLS.get(node.__name__, ("", ""))
+            # plan은 AI에 다시 물어본 횟수를, 나머지는 도구를 다시 부른 횟수를 적습니다.
+            retried = max(result.get("llm_attempts", 1) - 1, 0) if node.__name__ == "plan" else take_retries()
             audit.write(
                 run_id=state["run_id"],
                 event_id=state.get("payload", {}).get("event_id"),
@@ -41,12 +45,12 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
                 external_id=result.get("calendar_event_id") or state.get("calendar_event_id"),
                 ok="error" not in result,
                 ms=round((time.perf_counter() - started) * 1000),
-                retries=max(result.get("llm_attempts", 1) - 1, 0) if node.__name__ == "plan" else None,
+                retries=retried if tool else None,
                 approver=result.get("approver"),
                 decision=("approved" if result.get("status") == "EXECUTING" else "rejected")
                 if node.__name__ == "wait_approval"
                 else None,
-                error=result.get("error"),
+                error=safe_error(result.get("error"), state.get("payload", {}).get("employee")),
                 compensation=result.get("status") if node.__name__ == "compensate" else None,
             )
             return result
@@ -56,15 +60,18 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
     def validate(state: LeaveState):
         try:
             LeaveRequest.model_validate(state["payload"])
-        except ValueError as e:
-            return {"status": "FAILED", "error": str(e)}
+        except ValidationError as e:
+            # 받은 값은 적지 않습니다. 신청 문장과 이름이 그대로 들어가기 때문입니다.
+            wrong = ", ".join(f"{'.'.join(str(part) for part in item['loc'])}: {item['type']}" for item in e.errors())
+            return {"status": "FAILED", "error": wrong or "입력 형식이 맞지 않습니다"}
         return {"status": "VALIDATED"}
 
     def plan(state: LeaveState):
         try:
             found, attempts = extract(extractor, state["payload"]["text"])
         except ExtractionFailed as e:
-            return {"status": "FAILED", "error": str(e), "llm_attempts": e.attempts}
+            # llm: 을 붙여 두면 감사로그가 원문 대신 안전한 요약만 남깁니다 (audit.py의 SAFE_ERRORS).
+            return {"status": "FAILED", "error": f"llm: {e}", "llm_attempts": e.attempts}
         days = count_days(found.kind, found.start, found.end)
         if days == 0:
             return {"status": "FAILED", "error": "주말과 공휴일뿐이라 차감할 날이 없습니다", "llm_attempts": attempts}

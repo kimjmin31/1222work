@@ -85,12 +85,14 @@ def test_deduct_fails_without_deducting():
 
 
 def test_calendar_timeout_leaves_the_event_behind():
-    state, tools = approved_with(faults_at("calendar_timeout"))
-    assert state["completed_steps"] == []
-    assert "calendar" in state["error"]
+    # 흐름 전체로 보면 C의 되돌리기가 이 일정을 지우므로(재시도 없이는 COMPENSATED), 실패 장치만 따로 확인합니다.
+    # 흐름 전체 결과는 tests/test_faults_retry.py의 T6에 있습니다.
+    tools = fake_tools()
+    calendar = with_faults(tools, faults_at("calendar_timeout")).calendar
+    with pytest.raises(ToolError):
+        calendar.create_event("r-1", "kim", "휴가", "2027-01-04", "2027-01-05", None)
     # 응답만 끊겼을 뿐 일정은 실제로 등록되어 있어야 T6을 시험할 수 있습니다.
-    assert tools.calendar.find_event(state["run_id"]) is not None
-    assert tools.ledger.get_balance("kim") == 15
+    assert tools.calendar.find_event("r-1") is not None
 
 
 def test_calendar_delete_fails_and_keeps_the_event():
