@@ -14,7 +14,18 @@
 | T7 | 일정 등록 후 연차 차감 실패 | `COMPENSATED` | 등록한 일정 삭제, 연차 그대로 | C |
 | T8 | T7에서 일정 삭제도 실패 | `MANUAL_REQUIRED` | 일정이 남고, 남은 일이 기록됨 | C |
 
-## C 시험의 실제 서비스 실행 절차
+## 한 번에 실행하기
+
+T1~T8을 웹훅(서명 확인)과 승인 API를 거쳐 한 번에 실행하고, 요청과 응답, run_id, 변경 전후 재조회, 걸린 시간, 일부러 낸 실패, 실제 API·Mock 구분을 `tests/scenarios/results/`에 남깁니다.
+
+```powershell
+.venv\Scripts\python tests\scenarios\run.py
+.venv\Scripts\python tests\scenarios\run.py --real
+```
+
+`--real`은 B의 `.env`가 있는 컴퓨터에서 실행합니다. 실제로 일정과 차감이 생기고, T8은 일정을 일부러 남기므로 끝난 뒤 [runbook](runbook.md)대로 지웁니다. 실제 실행에서도 T3의 잘못된 LLM 출력은 가짜 추출기로 주입하고, T6~T8의 실패는 A의 실패 장치로 냅니다. 결과에 그렇게 표시됩니다.
+
+## C 시험의 실제 서비스 실행 절차 (화면으로 하나씩)
 
 B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 위 판정표에 새 줄로 추가합니다. 각 시험 전후에 캘린더, Airtable(Employees, Deductions), Slack 채널 화면을 캡처합니다. 토큰과 키가 화면에 나오지 않게 합니다.
 
@@ -38,3 +49,4 @@ B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 
 | T6 | 2026-12-24 | C | f1464425-84b8-4281-9b07-f396bd6735dc | 서버(`FAULT_AT=calendar_timeout`)로 신청→승인. 1초 쉬고 조회해 이미 등록된 일정을 확인, 재등록 없이 `SUCCEEDED` | Mock(가짜 도구) + A 실패 장치, 웹훅·승인 API 경유 | 통과 |
 | T7 | 2026-12-24 | C | 4cffee74-c9dd-4568-81d9-475c5b01575a | 서버(`FAULT_AT=ledger_deduct`)로 신청→승인. 재시도 없이 일정 삭제 후 `COMPENSATED` | Mock(가짜 도구) + A 실패 장치, 웹훅·승인 API 경유 | 통과 |
 | T8 | 2026-12-24 | C | a195ae98-c452-4bc2-83b0-db380bc38334 | 서버(`FAULT_AT=ledger_deduct,calendar_delete`)로 신청→승인. `MANUAL_REQUIRED`, `error`에 남은 일정 ID와 할 일 | Mock(가짜 도구) + A 실패 장치, 웹훅·승인 API 경유 | 통과 |
+| T1~T8 | 2026-12-24 | C | 결과 파일에 시험별로 | `run.py`로 9개(T5 두 개 포함) 모두 통과. [결과](../tests/scenarios/results/20261224-0920-fake.md) | Mock(가짜 도구), T3 LLM 오류는 가짜 추출기, T6~T8은 A 실패 장치 | 통과 |
