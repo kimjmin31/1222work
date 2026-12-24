@@ -53,6 +53,8 @@ if __name__ == "__main__":
         print(f"시험용 신청 번호: {state['run_id']}")
     if db:
         print(f"저장 파일: {db} (서버를 껐다 켜도 승인 대기와 신청 기억이 남습니다)")
+        for run_id, step, status in service.recover():
+            print(f"중간에 멈춘 신청 이어서 처리: {run_id} ({step}부터) → {status}")
     if faults.on:
         print(faults.describe())
     print("신청 화면: http://127.0.0.1:8000")

@@ -64,7 +64,7 @@ class RunStore:
         with self._lock:
             self._db.execute("INSERT OR IGNORE INTO runs (run_id, event_id) VALUES (?, ?)", (run_id, event_id))
 
-    def forget_event(self, event_id: str, run_id: str) -> None:
-        """그 신청 번호와 event_id의 연결만 끊습니다. 목록에는 남깁니다."""
+    def remove(self, run_id: str) -> None:
+        """신청 번호를 목록과 신청 기억에서 모두 지웁니다."""
         with self._lock:
-            self._db.execute("UPDATE runs SET event_id = NULL WHERE event_id = ? AND run_id = ?", (event_id, run_id))
+            self._db.execute("DELETE FROM runs WHERE run_id = ?", (run_id,))

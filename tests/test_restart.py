@@ -8,6 +8,7 @@ import pytest
 
 from leave.service import LeaveService, NotWaitingError
 from leave.store import RunStore, StoreModeError
+from leave.tools.base import ToolError
 from leave.tools.fake import fake_extractor, fake_tools
 
 PAYLOAD = {"event_id": "e-restart", "employee": "kim", "text": "2027-01-04부터 2027-01-05까지 쉬겠습니다"}
@@ -89,3 +90,128 @@ def test_without_a_file_nothing_is_kept():
     service = LeaveService(tools, fake_extractor)
     assert service.get(first["run_id"]) == {}
     assert service.run_ids == []
+
+
+# ---- 실행 중에 꺼진 신청 (LeaveService.recover) ----
+
+
+class Crash(Exception):
+    """서버가 꺼진 것을 흉내 냅니다. ToolError가 아니라 흐름이 잡지 못하고 그대로 멈춥니다."""
+
+
+def crash_at(tools, target, method, after_call):
+    """target.method를 부르는 중에 꺼지게 합니다. after_call이면 실제로 처리한 뒤 꺼집니다."""
+    obj = getattr(tools, target)
+    original = getattr(obj, method)
+
+    def crashing(*args):
+        setattr(obj, method, original)  # 한 번만
+        if after_call:
+            original(*args)
+        raise Crash(f"{target}.{method} 중에 꺼짐")
+
+    setattr(obj, method, crashing)
+
+
+def approve_until_crash(tools, db):
+    service = restart(tools, db)
+    run_id = service.submit(PAYLOAD)["run_id"]
+    with pytest.raises(Crash):
+        service.decide(run_id, True, "manager")
+    return run_id
+
+
+@pytest.mark.parametrize("after_call", [True, False], ids=["등록하고 꺼짐", "등록 전에 꺼짐"])
+def test_cut_while_adding_calendar_is_finished_once(db, after_call):
+    tools = fake_tools()
+    crash_at(tools, "calendar", "create_event", after_call)
+    run_id = approve_until_crash(tools, db)
+    assert restart(tools, db).get(run_id)["status"] == "EXECUTING"
+
+    results = restart(tools, db).recover()
+    assert results == [(run_id, "add_calendar", "SUCCEEDED")]
+    assert len(tools.calendar.events) == 1
+    assert tools.ledger.get_balance("kim") == 13
+    assert len(tools.notify.messages) == 1
+
+
+def test_cut_after_deducting_does_not_deduct_twice(db):
+    tools = fake_tools()
+    crash_at(tools, "ledger", "deduct", after_call=True)
+    run_id = approve_until_crash(tools, db)
+
+    assert restart(tools, db).recover() == [(run_id, "deduct_leave", "SUCCEEDED")]
+    assert tools.ledger.get_balance("kim") == 13  # 15 - 2, 두 번 빼면 11
+    assert len(tools.notify.messages) == 1
+
+
+def test_cut_while_notifying_is_not_sent_again(db):
+    tools = fake_tools()
+    crash_at(tools, "notify", "send", after_call=True)
+    run_id = approve_until_crash(tools, db)
+
+    service = restart(tools, db)
+    assert service.recover() == [(run_id, "notify", "MANUAL_REQUIRED")]
+    assert len(tools.notify.messages) == 1
+    state = service.get(run_id)
+    assert "Slack" in state["error"] and "남은 일" in state["error"]
+    assert tools.ledger.get_balance("kim") == 13  # 휴가는 유지
+
+
+def test_cut_and_lookup_fails_goes_to_compensation(db):
+    tools = fake_tools()
+    crash_at(tools, "calendar", "create_event", after_call=True)
+    run_id = approve_until_crash(tools, db)
+
+    def broken_find(run_id):
+        raise ToolError("Google Calendar GET: 503")
+
+    tools.calendar.find_event = broken_find
+    (result,) = restart(tools, db).recover()
+    # 일정을 확인할 수 없으니 성공으로 두지 않고, 되돌리기도 확인을 못 해 사람에게 넘깁니다.
+    assert result == (run_id, "add_calendar", "MANUAL_REQUIRED")
+    assert tools.ledger.get_balance("kim") == 15
+
+
+def test_cut_before_waiting_is_brought_to_waiting(db):
+    # 신청 번호를 기억하고 LLM을 부르는 중에 서버가 꺼진 경우. 프로그램이 통째로 꺼지면 오류 처리 코드도 돌지 않습니다.
+    tools = fake_tools()
+
+    def crashing_llm(text):
+        raise Crash("LLM 호출 중에 꺼짐")
+
+    cut = LeaveService(tools, crashing_llm, RunStore(db))
+    cut.store.add("cut-run", PAYLOAD["event_id"])
+    with pytest.raises(Crash):
+        cut._run("cut-run", PAYLOAD)
+
+    service = restart(tools, db)
+    assert service.recover() == [("cut-run", "plan", "WAITING_APPROVAL")]
+    assert service.submit(PAYLOAD)["run_id"] == "cut-run"  # 같은 신청이 다시 와도 한 건
+    assert service.decide("cut-run", True, "manager")["status"] == "SUCCEEDED"
+
+
+def test_unexpected_error_leaves_nothing_to_revive(db):
+    # 프로그램은 살아 있고 예상하지 못한 오류만 난 경우: 기록을 지워, 다시 켤 때 되살아나 두 건이 되지 않게 합니다.
+    tools = fake_tools()
+
+    def crashing_llm(text):
+        raise Crash("예상하지 못한 오류")
+
+    with pytest.raises(Crash):
+        LeaveService(tools, crashing_llm, RunStore(db)).submit(PAYLOAD)
+
+    service = restart(tools, db)
+    assert service.recover() == []
+    assert service.run_ids == []
+    assert service.submit(PAYLOAD)["status"] == "WAITING_APPROVAL"
+    assert len(service.run_ids) == 1
+
+
+def test_nothing_to_recover_when_all_finished_or_waiting(db):
+    tools = fake_tools()
+    service = restart(tools, db)
+    service.submit(PAYLOAD)
+    done = service.submit({**PAYLOAD, "event_id": "e-2"})
+    service.decide(done["run_id"], True, "manager")
+    assert restart(tools, db).recover() == []
