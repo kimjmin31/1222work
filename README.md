@@ -93,5 +93,8 @@ $env:FAULT_AT="ledger_deduct"; .venv\Scripts\python -m leave.serve
 - [문제 정의](docs/problem.md), [승인·복구 정책](docs/policy.md)
 - [외부 서비스 계정 준비](docs/accounts.md)
 - [구조와 약속](docs/architecture.md)
-- [시험 계획과 판정표](docs/test-plan.md)
+- [외부 도구 계약](docs/tools.md): 도구별 입출력, 권한, 재시도 오류, 성공 확인, 되돌리기
+- [운영 절차](docs/runbook.md): 재시도, 수동 복구(`MANUAL_REQUIRED`) 처리 순서
+- [정해야 할 것과 결정 기록](docs/decisions.md)
+- [시험 계획과 판정표](docs/test-plan.md), [시나리오 원본 결과](tests/scenarios/results/) (`tests/scenarios/run.py`로 만듦)
 - [기여 기록](contributions.md)
