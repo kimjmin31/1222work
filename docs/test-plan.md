@@ -50,3 +50,4 @@ B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 
 | T7 | 2026-12-24 | C | 4cffee74-c9dd-4568-81d9-475c5b01575a | 서버(`FAULT_AT=ledger_deduct`)로 신청→승인. 재시도 없이 일정 삭제 후 `COMPENSATED` | Mock(가짜 도구) + A 실패 장치, 웹훅·승인 API 경유 | 통과 |
 | T8 | 2026-12-24 | C | a195ae98-c452-4bc2-83b0-db380bc38334 | 서버(`FAULT_AT=ledger_deduct,calendar_delete`)로 신청→승인. `MANUAL_REQUIRED`, `error`에 남은 일정 ID와 할 일 | Mock(가짜 도구) + A 실패 장치, 웹훅·승인 API 경유 | 통과 |
 | T1~T8 | 2026-12-24 | C | 결과 파일에 시험별로 | `run.py`로 9개(T5 두 개 포함) 모두 통과. [결과](../tests/scenarios/results/20261224-0920-fake.md) | Mock(가짜 도구), T3 LLM 오류는 가짜 추출기, T6~T8은 A 실패 장치 | 통과 |
+| T4 (재시작) | 2026-12-24 | C | 시험마다 새로 만듦 | 저장 파일(`LEAVE_DB`)을 켜고 신청 → 서버 강제 종료 → 다시 켬 → 같은 신청 재전송은 같은 번호·WAITING_APPROVAL, 그대로 승인해 SUCCEEDED. `tests/test_restart.py` 7개 | Mock(가짜 도구), 웹훅·승인 API 경유 | 통과 |
