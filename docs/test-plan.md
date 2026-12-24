@@ -35,3 +35,6 @@ B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 
 | T6 | 2026-12-23 | C | 테스트마다 새로 만듦 | 일정 등록 후 응답 끊김 → 조회로 확인해 `SUCCEEDED`, 재등록 0회. 차감 503 두 번 → 1초·2초 쉬고 성공. 계속 실패 → `COMPENSATED`. 결과 불명확+조회 실패 → 재차감 없이 `MANUAL_REQUIRED`. Slack 응답 끊김 → 재전송 없이 `MANUAL_REQUIRED`, 휴가 유지 | Mock (`test_t6_*`, `tests/test_retry.py`), 실패 주입: 각 도구 함수 | 통과 |
 | T7 | 2026-12-23 | C | 테스트마다 새로 만듦 | 차감 실패 주입 → `COMPENSATED`, 일정 재조회 없음, 연차 15 | Mock (`test_t7_*`), 실패 주입: `ledger.deduct` | 통과 |
 | T8 | 2026-12-23 | C | 테스트마다 새로 만듦 | 차감 실패 + 일정 삭제 실패 주입 → `MANUAL_REQUIRED`, 일정 남음, 남은 일 기록 | Mock (`test_t8_*`), 실패 주입: `ledger.deduct`, `calendar.delete_event` | 통과 |
+| T6 | 2026-12-24 | C | f1464425-84b8-4281-9b07-f396bd6735dc | 서버(`FAULT_AT=calendar_timeout`)로 신청→승인. 1초 쉬고 조회해 이미 등록된 일정을 확인, 재등록 없이 `SUCCEEDED` | Mock(가짜 도구) + A 실패 장치, 웹훅·승인 API 경유 | 통과 |
+| T7 | 2026-12-24 | C | 4cffee74-c9dd-4568-81d9-475c5b01575a | 서버(`FAULT_AT=ledger_deduct`)로 신청→승인. 재시도 없이 일정 삭제 후 `COMPENSATED` | Mock(가짜 도구) + A 실패 장치, 웹훅·승인 API 경유 | 통과 |
+| T8 | 2026-12-24 | C | a195ae98-c452-4bc2-83b0-db380bc38334 | 서버(`FAULT_AT=ledger_deduct,calendar_delete`)로 신청→승인. `MANUAL_REQUIRED`, `error`에 남은 일정 ID와 할 일 | Mock(가짜 도구) + A 실패 장치, 웹훅·승인 API 경유 | 통과 |

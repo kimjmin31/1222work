@@ -12,6 +12,7 @@ import uvicorn
 from dotenv import load_dotenv
 
 from leave.api import create_app
+from leave.faults import Faults, with_faults
 from leave.llm import extractor_from_env
 from leave.retry import with_retry
 from leave.service import LeaveService
@@ -26,13 +27,16 @@ from leave.webhook import add_webhook
 if __name__ == "__main__":
     load_dotenv(override=True)  # 컴퓨터에 남아 있는 예전 환경 변수보다 .env를 우선합니다
     real = "--real" in sys.argv
+    # 실패 장치가 실제 도구를 감쌉니다. C의 재시도는 이 바깥을 감쌉니다 (docs/decisions.md의 D5).
+    faults = Faults.from_env()
     if real:
         tools = Tools(calendar_from_env(), ledger_from_env(), notify_from_env())
-        # A의 실패 장치는 이 줄 위에서 tools를 감쌉니다. 재시도는 가장 바깥이어야 합니다 (leave/retry.py).
-        tools = with_retry(tools)
-        service = LeaveService(tools, extractor_from_env())
+        extractor = extractor_from_env()
     else:
-        service = LeaveService(fake_tools(), fake_extractor)
+        tools, extractor = fake_tools(), fake_extractor
+    # 순서: 도구 → 실패 장치 → 재시도 (docs/decisions.md의 D5). 가짜 도구에도 재시도를 씌워
+    # 실패 장치를 켜고 T6~T8을 화면에서 그대로 시연할 수 있게 합니다.
+    service = LeaveService(with_retry(with_faults(tools, faults)), extractor)
     name, token, secret = (os.environ[key] for key in ("APPROVER_NAME", "APPROVER_TOKEN", "WEBHOOK_SECRET"))
     app = create_app(service, name, token)
     add_webhook(app, service, secret)
@@ -42,6 +46,8 @@ if __name__ == "__main__":
     else:
         state = service.submit({"event_id": "sample-1", "employee": "kim", "text": "2027-01-04부터 2027-01-05까지 쉬겠습니다"})
         print(f"시험용 신청 번호: {state['run_id']}")
+    if faults.on:
+        print(faults.describe())
     print("신청 화면: http://127.0.0.1:8000")
     print("승인 화면: http://127.0.0.1:8000/approve")
     uvicorn.run(app, host="127.0.0.1", port=8000)
