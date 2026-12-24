@@ -4,6 +4,7 @@
 """
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ def run_module(tmp_path, monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "RESULTS", tmp_path)  # 저장소의 결과 파일을 건드리지 않음
+    monkeypatch.setattr(module, "LOGS", tmp_path / "logs", raising=False)
     monkeypatch.setattr(module, "load_dotenv", lambda **kwargs: None)
     for key in ("WEBHOOK_SECRET", "APPROVER_NAME", "APPROVER_TOKEN", "FAULT_AT", "FAULT_MODE"):
         monkeypatch.delenv(key, raising=False)
@@ -81,3 +83,17 @@ def test_error_in_one_scenario_is_recorded_and_saved_at_once(run_module, tmp_pat
     assert runner.results[-1]["ID"] == "T2" and runner.results[-1]["통과"] is False
     runner.run("T7")
     assert runner.results[-1]["통과"] is True
+
+
+def test_runner_leaves_an_audit_log_for_every_run(run_module, tmp_path):
+    # 실제 서비스로 한 번 돌린 뒤 감사로그가 비어 있으면 증빙을 위해 다시 돌려야 합니다.
+    runner = run_module.Runner(real=False, tag="pytest")
+    for sid in run_module.ORDER:
+        runner.run(sid)
+    (log,) = (tmp_path / "logs").glob("*.jsonl")
+    lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    logged = {line["run_id"] for line in lines}
+    assert {r["run_id"] for r in runner.results if r["run_id"]} <= logged
+    assert "kim" not in {line["target"] for line in lines}
+    t6 = next(r["run_id"] for r in runner.results if r["ID"] == "T6")
+    assert [line["retries"] for line in lines if line["run_id"] == t6 and line["node"] == "add_calendar"] == [1]

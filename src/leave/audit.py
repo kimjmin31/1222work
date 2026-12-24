@@ -38,7 +38,8 @@ FIELDS = (
 
 def mask(name: str | None) -> str | None:
     """이름을 가립니다. kim -> k**. 로그만 보고 누구인지 알 수 없게 하되, 줄끼리는 이어집니다."""
-    return None if not name else name[0] + "**"
+    # 신청서의 employee가 글자가 아닐 수 있습니다. 그런 값은 validate가 FAILED로 끝내므로 여기서는 남기지 않습니다.
+    return name[0] + "**" if isinstance(name, str) and name else None
 
 
 # 오류 문구를 그대로 남기면 이름과 신청 문장이 로그로 새어 나옵니다. 단계마다 안전한 요약만 남깁니다.
@@ -57,7 +58,7 @@ def safe_error(error: str | None, employee: str | None = None) -> str | None:
         if error.startswith(prefix):
             return summary
     # 외부 서비스가 돌려준 문구에 이름이 섞여 올 수 있습니다 (예: "연차 기록에 없는 직원: kim").
-    return error.replace(employee, mask(employee)) if employee else error
+    return error.replace(employee, mask(employee)) if isinstance(employee, str) and employee else error
 
 
 # 도구를 몇 번 다시 불렀는지. C의 with_retry(on_retry=...)가 부를 때마다 하나씩 셉니다.
@@ -74,8 +75,10 @@ def take_retries() -> int:
     return getattr(_retries, "count", 0)
 
 
-def note_retry(*args) -> None:
-    """C의 on_retry(service, action, attempt, error, 결과)에 그대로 꽂습니다."""
+def note_retry(service, action, attempt, error, next_step) -> None:
+    """C의 on_retry에 그대로 꽂습니다. 실패한 뒤 이어 간 것만 세고, 포기한 마지막 실패는 세지 않습니다."""
+    if next_step.startswith(("중단", "처리 여부 조회 실패")):
+        return
     _retries.count = getattr(_retries, "count", 0) + 1
 
 

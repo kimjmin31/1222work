@@ -14,6 +14,7 @@ from leave.faults import Faults, with_faults
 from leave.retry import with_retry
 from leave.service import LeaveService, NotWaitingError
 from leave.store import RunStore
+from leave.tools.base import ToolError
 from leave.tools.fake import fake_extractor, fake_tools
 
 
@@ -262,3 +263,35 @@ def test_recover_after_a_crash_while_notifying_leaves_a_line(tmp_path, audit, db
     assert recovered[0]["to"] == "MANUAL_REQUIRED"
     assert recovered[0]["ok"] is False
     assert_nothing_leaked(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "errors, retries",
+    [
+        (["Airtable PATCH: 503"], 1),
+        (["Airtable PATCH: 503"] * 3, 2),  # 세 번 부르고 포기: 다시 부른 것은 두 번
+        (["Airtable PATCH: 422"], 0),  # 다시 시도하지 않는 오류
+    ],
+    ids=["한 번 뒤 성공", "끝까지 실패", "바로 중단"],
+)
+def test_giving_up_is_not_counted_as_a_retry(tools, audit, errors, retries):
+    original, left = tools.ledger.deduct, list(errors)
+
+    def deduct(*args):
+        if left:
+            raise ToolError(left.pop(0))
+        original(*args)
+
+    tools.ledger.deduct = deduct
+    service = LeaveService(with_retry(tools, sleep=lambda _: None, on_retry=note_retry), fake_extractor, audit=audit)
+    run_id = service.submit(PAYLOAD)["run_id"]
+    service.decide(run_id, approved=True, approver="manager")
+    assert [line["retries"] for line in audit.lines(run_id) if line["node"] == "deduct_leave"] == [retries]
+
+
+@pytest.mark.parametrize("employee", [123, ["honggildong"], {"name": "honggildong"}], ids=["숫자", "목록", "객체"])
+def test_employee_that_is_not_text_fails_without_leaking(tmp_path, service, audit, employee):
+    state = service.submit({**PAYLOAD, "employee": employee})
+    assert state["status"] == "FAILED"
+    assert nodes(audit, state["run_id"]) == ["submit", "validate"]
+    assert_nothing_leaked(tmp_path, "honggildong")
