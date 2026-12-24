@@ -95,6 +95,7 @@ $env:FAULT_AT="ledger_deduct"; .venv\Scripts\python -m leave.serve
 - [구조와 약속](docs/architecture.md)
 - [외부 도구 계약](docs/tools.md): 도구별 입출력, 권한, 재시도 오류, 성공 확인, 되돌리기
 - [운영 절차](docs/runbook.md): 재시도, 수동 복구(`MANUAL_REQUIRED`) 처리 순서
+- [C 시연 대본](docs/demo-c.md): 발표 영상에서 T4·T6·T7·T8과 재시작을 보여 주는 순서
 - [정해야 할 것과 결정 기록](docs/decisions.md)
 - [시험 계획과 판정표](docs/test-plan.md), [시나리오 원본 결과](tests/scenarios/results/) (`tests/scenarios/run.py`로 만듦)
 - [기여 기록](contributions.md)
