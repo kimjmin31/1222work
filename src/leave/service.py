@@ -2,6 +2,8 @@
 
 import threading
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from langgraph.types import Command
 
@@ -11,6 +13,15 @@ from leave.graph import build_graph
 from leave.state import LeaveState
 from leave.store import RunStore
 from leave.tools.base import ToolError, Tools
+
+
+# 휴가가 잡혀 있거나 잡힐 수 있는 상태. 거절, 실패, 되돌림은 기간이 비어 있으므로 뺍니다.
+ACTIVE = {
+    "WAITING_APPROVAL": "승인 대기",
+    "EXECUTING": "처리 중",
+    "SUCCEEDED": "승인됨",
+    "MANUAL_REQUIRED": "수동 확인 필요",
+}
 
 
 class NotWaitingError(Exception):
@@ -218,7 +229,34 @@ class LeaveService:
     def pending(self, run_id: str) -> dict | None:
         """승인자에게 보여줄 내용. 승인을 기다리지 않으면 None."""
         interrupts = self.graph.get_state(self._config(run_id)).interrupts
-        return interrupts[0].value if interrupts else None
+        if not interrupts:
+            return None
+        value = interrupts[0].value
+        return {**value, "risks": value["risks"] + self._warnings(run_id)}
+
+    def _warnings(self, run_id: str) -> list[str]:
+        """지난 날짜와 겹치는 신청. 막지 않고 승인자에게 알리기만 합니다 (docs/policy.md).
+
+        먼저 온 신청에도 나중 신청이 보이도록, 저장해 두지 않고 볼 때마다 다시 확인합니다.
+        """
+        mine = self.get(run_id)
+        warnings = []
+        if mine["start"] < datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat():
+            warnings.append("지난 날짜의 신청입니다")
+        for other_id in self.run_ids:
+            other = self.get(other_id)
+            if (
+                other_id == run_id
+                or other.get("status") not in ACTIVE
+                or other["payload"]["employee"] != mine["payload"]["employee"]
+                or other["start"] > mine["end"]
+                or other["end"] < mine["start"]
+                or {mine["kind"], other["kind"]} == {"오전 반차", "오후 반차"}
+            ):
+                continue
+            period = other["start"] if other["start"] == other["end"] else f"{other['start']} ~ {other['end']}"
+            warnings.append(f"같은 기간에 다른 신청이 있습니다: {other['kind']} {period} ({ACTIVE[other['status']]})")
+        return warnings
 
     def get(self, run_id: str) -> LeaveState:
         return self.graph.get_state(self._config(run_id)).values

@@ -7,7 +7,9 @@
 import json
 
 import pytest
+from fastapi.testclient import TestClient
 
+from leave.api import create_app
 from leave.audit import AuditLog, NullAudit, audit_from_env, mask
 from leave.audit import note_retry
 from leave.faults import Faults, with_faults
@@ -295,3 +297,28 @@ def test_employee_that_is_not_text_fails_without_leaking(tmp_path, service, audi
     assert state["status"] == "FAILED"
     assert nodes(audit, state["run_id"]) == ["submit", "validate"]
     assert_nothing_leaked(tmp_path, "honggildong")
+
+
+def test_wrong_token_approval_is_recorded(service, audit):
+    client = TestClient(create_app(service, "manager", "right-token"))
+    run_id = service.submit(PAYLOAD)["run_id"]
+    headers = {"Authorization": "Bearer wrong-token"}
+    assert client.post(f"/requests/{run_id}/decision", json={"approved": True}, headers=headers).status_code == 401
+    assert client.post("/requests/none/decision", json={"approved": True}, headers=headers).status_code == 401
+
+    (line,) = [line for line in audit.lines() if line["node"] == "decide"]  # 없는 신청 번호는 남기지 않습니다
+    assert (line["run_id"], line["ok"], line["approver"]) == (run_id, False, None)
+    assert "wrong-token" not in json.dumps(audit.lines())
+
+
+def test_request_continues_when_the_log_cannot_be_written(service, audit, capsys, monkeypatch):
+    # 파일이 잠겨도 이미 시작한 휴가 처리를 중간에 멈추지 않습니다. 못 쓴 줄은 서버 화면에 남깁니다.
+    run_id = service.submit(PAYLOAD)["run_id"]
+
+    def locked(*args, **kwargs):
+        raise PermissionError("다른 프로그램이 사용 중")
+
+    monkeypatch.setattr("pathlib.Path.open", locked)
+    assert service.decide(run_id, approved=True, approver="manager")["status"] == "SUCCEEDED"
+    shown = capsys.readouterr().err
+    assert run_id in shown and "deduct_leave" in shown and "kim" not in shown

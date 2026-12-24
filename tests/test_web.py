@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from leave.api import create_app
 from leave.service import LeaveService
 from leave.tools.fake import fake_extractor, fake_tools
-from leave.web import add_page
+from leave.web import _readable, add_page
 from leave.webhook import add_webhook, sign
 
 AUTH = {"Authorization": "Bearer right-token"}
@@ -85,3 +85,10 @@ def test_request_without_employee_does_not_break_the_list(web):
     body = b'{"event_id": "e-1"}'
     web.post("/webhooks/leave", content=body, headers={"X-Signature": sign("hook-secret", body)})
     assert requests(web)[0]["status"] == "FAILED"
+
+
+def test_applicant_error_has_no_internal_words():
+    assert _readable("llm: 신청 문장에서 휴가 기간을 찾지 못했습니다") == "신청 문장에서 휴가 기간을 찾지 못했습니다"
+    assert _readable("employee: string_type, text: missing") == "신청 내용을 확인해 주세요: 직원 이름, 신청 문장"
+    assert _readable("ledger: Airtable PATCH: 503") == "ledger: Airtable PATCH: 503"
+    assert _readable(None) is None

@@ -4,7 +4,6 @@ import re
 
 from leave.extract import Extraction
 from leave.tools.base import ToolError, Tools
-# TODO(B): 이 형식대로 Google Calendar, Airtable, Slack 연동을 같은 폴더의 새 파일에 만듭니다.
 
 
 class FakeCalendar:

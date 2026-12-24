@@ -13,6 +13,7 @@ Git에서 제외되어 있습니다. 제출 방법은 docs/decisions.md의 D3에
 
 import json
 import os
+import sys
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -98,9 +99,14 @@ class AuditLog:
     def write(self, **fields) -> None:
         line = {key: fields.get(key) for key in FIELDS}
         line["at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        text = json.dumps(line, ensure_ascii=False)
         with self._lock:
-            with self.path.open("a", encoding="utf-8") as f:  # 덧붙이기만 합니다
-                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+            try:
+                with self.path.open("a", encoding="utf-8") as f:  # 덧붙이기만 합니다
+                    f.write(text + "\n")
+            except OSError as e:
+                # 로그 때문에 휴가 처리를 중간에 멈추지 않습니다. 못 쓴 줄은 서버 화면에 남겨 나중에 옮길 수 있게 합니다.
+                print(f"[주의] 감사로그를 쓰지 못했습니다({type(e).__name__}): {text}", file=sys.stderr)
 
     def lines(self, run_id: str | None = None) -> list[dict]:
         """남긴 줄을 읽습니다. 시험과 제출 증빙에 씁니다."""

@@ -129,3 +129,13 @@ def test_always_keeps_failing():
         with pytest.raises(ToolError):
             ledger.deduct(run_id, "kim", 2)
     assert tools.ledger.get_balance("kim") == 15
+
+
+def test_example_env_does_not_switch_off_a_fault_set_in_the_terminal(monkeypatch):
+    # .env가 환경 변수를 덮어쓰므로, 예시 파일에 빈 줄이 있으면 README의 명령이 듣지 않습니다.
+    from pathlib import Path
+
+    from dotenv import dotenv_values
+
+    values = dotenv_values(Path(__file__).parent.parent / ".env.example")
+    assert not {"FAULT_AT", "FAULT_MODE", "LEAVE_DB", "AUDIT_LOG_FILE"} & set(values)

@@ -26,7 +26,8 @@ BACKOFF = (1, 2)  # 초. 첫 번째와 두 번째 실패 뒤에 쉬는 시간
 AIRTABLE_RATE_LIMIT_WAIT = 30  # 초. Airtable은 한도 초과 뒤 30초 동안 막습니다
 
 # 요청이 서버에 닿았는지 모르는 오류. 종류 이름은 tools/의 ToolError 문구에 남습니다.
-TRANSIENT_NAMES = {"Timeout", "ReadTimeout", "ConnectTimeout", "ConnectionError", "ChunkedEncodingError"}
+# TransportError는 Google 로그인 서버에 연결하지 못한 경우입니다. 키가 잘못된 RefreshError는 다시 해도 같아 넣지 않습니다.
+TRANSIENT_NAMES = {"Timeout", "ReadTimeout", "ConnectTimeout", "ConnectionError", "ChunkedEncodingError", "TransportError"}
 
 
 @dataclass
