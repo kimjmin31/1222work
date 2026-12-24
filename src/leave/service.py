@@ -48,17 +48,29 @@ class LeaveService:
 
         with self._submit_lock:
             run_id = self.store.run_for(event_id)
+            resume = False
             if run_id is None:
                 run_id = str(uuid.uuid4())
                 self.store.add(run_id, event_id)
                 start = True
             else:
                 running = self._submitted.get(run_id)
+                idle = running is None or running.is_set()
                 # 서버가 승인 대기 전에 꺼져 기록 없이 남은 신청이면 같은 번호로 다시 진행합니다.
                 # 승인 전 단계는 외부를 바꾸지 않고, 승인 뒤 변경은 신청 번호로 중복이 막힙니다.
-                start = (running is None or running.is_set()) and not self.get(run_id)
-            if start:
+                start = idle and not self.get(run_id)
+                # AI가 읽는 중에 꺼져 승인 대기 전 단계에 멈춘 신청이면 그 단계부터 이어 갑니다.
+                # 서버를 켤 때 recover가 먼저 이어 가지만, recover를 거치지 않는 경우에도 멈춰 있지 않게 합니다.
+                resume = idle and not start and self._stuck_before_approval(run_id)
+            if start or resume:
                 self._submitted[run_id] = threading.Event()
+
+        if resume:
+            try:
+                self.graph.invoke(None, self._config(run_id), durability="sync")
+                return self.get(run_id)
+            finally:
+                self._submitted[run_id].set()
 
         if not start:
             # 처음 온 신청이 아직 진행 중이면 끝날 때까지 기다렸다가 같은 결과를 돌려줍니다.
@@ -80,6 +92,12 @@ class LeaveService:
             raise
         finally:
             self._submitted[run_id].set()
+
+    def _stuck_before_approval(self, run_id: str) -> bool:
+        """승인 대기 전 단계(입력 확인, AI 읽기)에서 멈춰 다음 단계가 남아 있는지."""
+        snapshot = self.graph.get_state(self._config(run_id))
+        before_approval = snapshot.values.get("status") in ("RECEIVED", "VALIDATED", "PLANNED")
+        return bool(snapshot.next) and not snapshot.interrupts and before_approval
 
     def _run(self, run_id: str, payload: dict) -> LeaveState:
         self.store.add(run_id)  # 이미 있으면 그대로 둡니다

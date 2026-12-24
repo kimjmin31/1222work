@@ -44,3 +44,40 @@ def test_runner_catches_a_compensation_that_lies(run_module, monkeypatch):
     runner = run_module.Runner(real=False, tag="pytest")
     runner.t7()
     assert runner.results[-1]["통과"] is False
+
+
+def test_failed_lookup_at_start_does_not_stop_the_run(run_module, tmp_path):
+    # 실제 시험 중 남은 연차 조회가 한 번 실패해도 멈추지 않고, 다른 시험과 결과 파일이 남아야 합니다.
+    from leave.tools.base import ToolError
+
+    runner = run_module.Runner(real=False, tag="pytest")
+    original, calls = runner.raw_tools.ledger.get_balance, []
+
+    def flaky(employee):
+        calls.append(employee)
+        if len(calls) == 1:
+            raise ToolError("Airtable GET: 503")
+        return original(employee)
+
+    runner.raw_tools.ledger.get_balance = flaky
+    for sid in run_module.ORDER:
+        runner.run(sid)
+    by_id = {r["ID"]: r for r in runner.results}
+    assert by_id["T1"]["통과"] is False  # 신청 전 연차를 확인하지 못했으니 통과로 두지 않음
+    assert all(by_id[sid]["통과"] for sid in ("T2", "T3", "T6", "T7", "T8"))
+    assert len(list(tmp_path.glob("*.json"))) == 1 and len(list(tmp_path.glob("*.md"))) == 1
+
+
+def test_error_in_one_scenario_is_recorded_and_saved_at_once(run_module, tmp_path):
+    runner = run_module.Runner(real=False, tag="pytest")
+
+    def broken():
+        raise RuntimeError("웹훅 응답에 run_id가 없음")
+
+    runner.t2 = broken
+    runner.run("T2")
+    (saved,) = tmp_path.glob("*.json")  # 시험 하나가 끝나자마자 저장됨
+    assert "오류" in saved.read_text(encoding="utf-8")
+    assert runner.results[-1]["ID"] == "T2" and runner.results[-1]["통과"] is False
+    runner.run("T7")
+    assert runner.results[-1]["통과"] is True

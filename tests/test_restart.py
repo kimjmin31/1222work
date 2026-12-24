@@ -215,3 +215,32 @@ def test_nothing_to_recover_when_all_finished_or_waiting(db):
     done = service.submit({**PAYLOAD, "event_id": "e-2"})
     service.decide(done["run_id"], True, "manager")
     assert restart(tools, db).recover() == []
+
+
+def test_resend_continues_a_request_cut_while_ai_reads(db):
+    # AI가 읽는 중에 꺼져 VALIDATED에 멈춘 신청. 다시 켤 때 recover를 거치지 않아도, 같은 신청이 다시 오면 이어 갑니다.
+    tools = fake_tools()
+
+    def crashing_llm(text):
+        raise Crash("AI가 읽는 중에 꺼짐")
+
+    cut = LeaveService(tools, crashing_llm, RunStore(db))
+    cut.store.add("cut-run", PAYLOAD["event_id"])
+    with pytest.raises(Crash):
+        cut._run("cut-run", PAYLOAD)
+    assert restart(tools, db).get("cut-run")["status"] == "VALIDATED"
+
+    state = restart(tools, db).submit(PAYLOAD)
+    assert (state["run_id"], state["status"]) == ("cut-run", "WAITING_APPROVAL")
+
+
+def test_resend_does_not_start_a_request_stuck_while_executing(db):
+    # 승인 뒤 처리 중에 멈춘 신청은 같은 신청이 다시 와도 실행하지 않습니다. 서버를 켤 때 recover가 조회부터 해서 이어 갑니다.
+    tools = fake_tools()
+    crash_at(tools, "ledger", "deduct", after_call=True)
+    approve_until_crash(tools, db)
+
+    state = restart(tools, db).submit(PAYLOAD)
+    assert state["status"] == "EXECUTING"
+    assert tools.ledger.get_balance("kim") == 13
+    assert len(tools.notify.messages) == 0

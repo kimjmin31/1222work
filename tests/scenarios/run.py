@@ -57,6 +57,8 @@ class Runner:
         self.raw_tools = self._tools()
         self.extractor = self._extractor()
         self.results: list[dict] = []
+        # 시험 하나가 끝날 때마다 같은 이름으로 덮어 저장합니다. 중간에 멈춰도 그때까지의 결과가 남습니다.
+        self.name = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{'real' if real else 'fake'}"
         # T1, T4, T5는 같은 서비스여야 같은 신청 기억과 승인 상태를 공유합니다.
         self.main = self._app(Faults())
 
@@ -171,7 +173,9 @@ class Runner:
         code, body, t_decide = self.decide(client, run_id, True, log)
         after = self.snapshot(run_id)
         no_change_before = waiting["남은 연차"] == before["남은 연차"] and not waiting.get("일정 ID") and not waiting.get("차감 기록")
-        changed = bool(after.get("일정 ID")) and after.get("차감 기록") is True and isinstance(after["남은 연차"], (int, float)) and after["남은 연차"] < before["남은 연차"]
+        # 조회가 실패하면 남은 연차 자리에 글자가 들어 있으므로, 둘 다 숫자일 때만 비교합니다.
+        b, a = _number(before["남은 연차"]), _number(after["남은 연차"])
+        changed = bool(after.get("일정 ID")) and after.get("차감 기록") is True and b is not None and a is not None and a < b
         passed = state["status"] == "WAITING_APPROVAL" and body.get("status") == "SUCCEEDED" and no_change_before and changed
         self.t1_state = {"signed": s, "run_id": run_id, "after": after}
         self.record("T1", "정상 신청 → 승인 → 성공", "승인 전 변경 없음, 승인 후 SUCCEEDED, 일정·차감 재조회 확인", f"{state['status']} → {body.get('status')}", passed, log,
@@ -280,10 +284,22 @@ class Runner:
 
     # ---- 저장 ----
 
+    def run(self, sid: str) -> None:
+        """시험 하나를 실행합니다. 예상하지 못한 오류가 나도 실패로 적고 다음 시험으로 넘어가며, 끝나면 바로 저장합니다."""
+        try:
+            getattr(self, sid.lower())()
+        except Exception as e:  # 시험 하나의 오류로 나머지 증빙까지 잃지 않게 합니다
+            notes = [f"{type(e).__name__}: {e}"]
+            if self.real:
+                notes.append("실제 서비스가 이미 바뀌었을 수 있음. 캘린더와 Airtable을 신청 번호로 확인하고 docs/runbook.md대로 정리할 것")
+            self.record(sid, "(오류로 멈춤)", "-", "오류", False, [], None, None, notes=notes)
+        finally:
+            self.save()
+
     def save(self) -> Path:
         RESULTS.mkdir(exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M")
-        name = f"{stamp}-{'real' if self.real else 'fake'}"
+        name = self.name
+        stamp = name.rsplit("-", 1)[0]
         (RESULTS / f"{name}.json").write_text(json.dumps(self.results, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
         passed = sum(r["통과"] for r in self.results)
         lines = [
@@ -304,6 +320,10 @@ class Runner:
         return RESULTS / f"{name}.md"
 
 
+def _number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 ORDER = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"]
 
 if __name__ == "__main__":
@@ -319,7 +339,7 @@ if __name__ == "__main__":
         print("실제 서비스로 실행합니다. 캘린더, Airtable, Slack이 실제로 바뀝니다.")
     runner = Runner(args.real, args.tag)
     for sid in [s for s in ORDER if s in chosen]:
-        getattr(runner, sid.lower())()
+        runner.run(sid)
     path = runner.save()
     print(f"\n결과: {path}")
     sys.exit(0 if all(r["통과"] for r in runner.results) else 1)
