@@ -12,6 +12,7 @@ import uvicorn
 from dotenv import load_dotenv
 
 from leave.api import create_app
+from leave.audit import audit_from_env
 from leave.faults import Faults, with_faults
 from leave.llm import extractor_from_env
 from leave.service import LeaveService
@@ -28,11 +29,12 @@ if __name__ == "__main__":
     real = "--real" in sys.argv
     # 실패 장치가 실제 도구를 감쌉니다. C의 재시도는 이 바깥을 감쌉니다 (docs/decisions.md의 D5).
     faults = Faults.from_env()
+    audit = audit_from_env()
     if real:
         tools = Tools(calendar_from_env(), ledger_from_env(), notify_from_env())
-        service = LeaveService(with_faults(tools, faults), extractor_from_env())
+        service = LeaveService(with_faults(tools, faults), extractor_from_env(), audit)
     else:
-        service = LeaveService(with_faults(fake_tools(), faults), fake_extractor)
+        service = LeaveService(with_faults(fake_tools(), faults), fake_extractor, audit)
     name, token, secret = (os.environ[key] for key in ("APPROVER_NAME", "APPROVER_TOKEN", "WEBHOOK_SECRET"))
     app = create_app(service, name, token)
     add_webhook(app, service, secret)
@@ -44,6 +46,7 @@ if __name__ == "__main__":
         print(f"시험용 신청 번호: {state['run_id']}")
     if faults.on:
         print(faults.describe())
+    print(f"감사로그: {audit.path}")
     print("신청 화면: http://127.0.0.1:8000")
     print("승인 화면: http://127.0.0.1:8000/approve")
     uvicorn.run(app, host="127.0.0.1", port=8000)
