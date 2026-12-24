@@ -51,6 +51,25 @@ python -m venv .venv
 .venv\Scripts\python -m leave.llm "다음 주 월요일부터 화요일까지 가족 여행으로 쉬겠습니다"
 ```
 
+### 시험용 실패 장치
+
+T6~T8처럼 일부러 실패를 내야 하는 시험에 씁니다. `.env`에 적거나 실행할 때 환경 변수로 넘깁니다.
+**기본은 꺼짐**이고, 켜져 있으면 서버를 시작할 때 화면에 경고가 뜹니다.
+
+| 설정값 | 무슨 일이 일어나나 | 쓰이는 시험 |
+|---|---|---|
+| `ledger_deduct` | 연차를 차감하지 않고 실패 | T7 되돌리기 성공 |
+| `calendar_delete` | 일정을 지우지 않고 실패 | T8 되돌리기 실패 |
+| `calendar_timeout` | 일정은 등록하고 응답만 끊김 | T6 오류와 지연 |
+
+`FAULT_AT`에 쉼표로 여러 곳을 적을 수 있고, `FAULT_MODE`는 `once`(기본, 한 곳당 한 번만)와 `always`(계속)입니다.
+
+```powershell
+$env:FAULT_AT="ledger_deduct"; .venv\Scripts\python -m leave.serve
+```
+
+실패 장치는 실제 도구를 감싸고, 재시도는 그 바깥을 감쌉니다. 순서가 반대면 일부러 낸 실패에 재시도가 걸립니다.
+
 ## 나눠서 할 일
 
 흐름, LLM 추출, 연차 계산, 승인 API, 신청 웹훅, 외부 서비스 연동은 끝났습니다. 남은 일은 아래와 같습니다. `TODO(B)`, `TODO(C)`를 검색하면 코드에서 바꿀 위치가 나옵니다.
@@ -74,5 +93,9 @@ python -m venv .venv
 - [문제 정의](docs/problem.md), [승인·복구 정책](docs/policy.md)
 - [외부 서비스 계정 준비](docs/accounts.md)
 - [구조와 약속](docs/architecture.md)
-- [시험 계획과 판정표](docs/test-plan.md)
+- [외부 도구 계약](docs/tools.md): 도구별 입출력, 권한, 재시도 오류, 성공 확인, 되돌리기
+- [운영 절차](docs/runbook.md): 재시도, 수동 복구(`MANUAL_REQUIRED`) 처리 순서
+- [C 시연 대본](docs/demo-c.md): 발표 영상에서 T4·T6·T7·T8과 재시작을 보여 주는 순서
+- [정해야 할 것과 결정 기록](docs/decisions.md)
+- [시험 계획과 판정표](docs/test-plan.md), [시나리오 원본 결과](tests/scenarios/results/) (`tests/scenarios/run.py`로 만듦)
 - [기여 기록](contributions.md)
