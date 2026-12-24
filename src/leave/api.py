@@ -42,6 +42,24 @@ def create_app(service: LeaveService, approver_name: str, approver_token: str) -
             "approval": service.pending(run_id),
         }
 
+    def decider(run_id: str, credentials: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]) -> str:
+        """승인·거절할 때의 확인. 토큰이 틀린 시도도 감사로그에 남깁니다. 보낸 토큰은 적지 않습니다."""
+        try:
+            return approver(credentials)
+        except HTTPException:
+            status = service.get(run_id).get("status")
+            if status:  # 없는 신청 번호로 로그를 채우지 못하게 합니다
+                service.audit.write(
+                    run_id=run_id,
+                    node="decide",
+                    **{"from": status},
+                    to=status,
+                    action="decide",
+                    ok=False,
+                    error="승인 권한이 없습니다",
+                )
+            raise
+
     app = FastAPI(title="휴가 승인")
 
     @app.get("/requests/{run_id}", dependencies=[Depends(approver)])
@@ -49,7 +67,7 @@ def create_app(service: LeaveService, approver_name: str, approver_token: str) -
         return view(run_id)
 
     @app.post("/requests/{run_id}/decision")
-    def decide(run_id: str, decision: Decision, name: Annotated[str, Depends(approver)]) -> dict:
+    def decide(run_id: str, decision: Decision, name: Annotated[str, Depends(decider)]) -> dict:
         view(run_id)
         try:
             service.decide(run_id, decision.approved, name)

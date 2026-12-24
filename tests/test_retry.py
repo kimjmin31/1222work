@@ -56,7 +56,7 @@ class Recorder:
     def sleep(self, seconds):
         self.sleeps.append(seconds)
 
-    def on_retry(self, service, action, attempt, error, next_step, run_id=None, external_id=None):
+    def on_retry(self, service, action, attempt, error, next_step):
         self.events.append((service, action, attempt, next_step))
 
 
@@ -190,3 +190,8 @@ def test_slack_rate_limit_is_sent_again(rec):
     with_retry(tools, rec.sleep).notify.send("r-1", "안내")
     assert tools.notify.messages == ["안내"]
     assert rec.sleeps == [1]
+
+
+def test_google_login_connection_failure_is_retried():
+    assert classify(ToolError("Google Calendar POST: TransportError"), "calendar").retry
+    assert not classify(ToolError("Google Calendar POST: RefreshError"), "calendar").retry  # 키가 잘못된 경우

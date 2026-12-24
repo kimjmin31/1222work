@@ -26,7 +26,8 @@ BACKOFF = (1, 2)  # 초. 첫 번째와 두 번째 실패 뒤에 쉬는 시간
 AIRTABLE_RATE_LIMIT_WAIT = 30  # 초. Airtable은 한도 초과 뒤 30초 동안 막습니다
 
 # 요청이 서버에 닿았는지 모르는 오류. 종류 이름은 tools/의 ToolError 문구에 남습니다.
-TRANSIENT_NAMES = {"Timeout", "ReadTimeout", "ConnectTimeout", "ConnectionError", "ChunkedEncodingError"}
+# TransportError는 Google 로그인 서버에 연결하지 못한 경우입니다. 키가 잘못된 RefreshError는 다시 해도 같아 넣지 않습니다.
+TRANSIENT_NAMES = {"Timeout", "ReadTimeout", "ConnectTimeout", "ConnectionError", "ChunkedEncodingError", "TransportError"}
 
 
 @dataclass
@@ -65,17 +66,16 @@ def classify(error: ToolError, service: str) -> Verdict:
     return Verdict(False, reason="다시 시도하지 않는 오류")
 
 
-# (도구, 작업, 실패한 횟수, 오류, 다음 행동)에 키워드 run_id, external_id가 붙습니다.
-OnRetry = Callable[..., None]
+OnRetry = Callable[[str, str, int, ToolError, str], None]  # (도구, 작업, 실패한 횟수, 오류, 다음 행동)
 
 
 class _Retrier:
     def __init__(self, service: str, sleep: Callable[[float], None], on_retry: OnRetry | None):
         self._service = service
         self._sleep = sleep
-        self._on_retry = on_retry or (lambda *args, **kwargs: None)
+        self._on_retry = on_retry or (lambda *args: None)
 
-    def run(self, action: str, call: Callable, already_done: Callable[[], bool] | None = None, run_id=None, external_id=None):
+    def run(self, action: str, call: Callable, already_done: Callable[[], bool] | None = None):
         """call을 최대 3번 시도합니다.
 
         already_done이 있으면 변경 작업입니다. 다시 시도하기 전에 이미 처리됐는지 조회하고,
@@ -87,18 +87,18 @@ class _Retrier:
             except ToolError as error:
                 verdict = classify(error, self._service)
                 if not verdict.retry or attempt == MAX_ATTEMPTS:
-                    self._on_retry(self._service, action, attempt, error, "중단", run_id=run_id, external_id=external_id)
+                    self._on_retry(self._service, action, attempt, error, "중단")
                     raise
                 self._sleep(verdict.wait if verdict.wait is not None else BACKOFF[attempt - 1])
                 if already_done is not None:
                     try:
                         if already_done():
-                            self._on_retry(self._service, action, attempt, error, "조회해 보니 이미 처리됨", run_id=run_id, external_id=external_id)
+                            self._on_retry(self._service, action, attempt, error, "조회해 보니 이미 처리됨")
                             return None
                     except ToolError as check_error:
-                        self._on_retry(self._service, action, attempt, error, f"처리 여부 조회 실패({check_error})", run_id=run_id, external_id=external_id)
+                        self._on_retry(self._service, action, attempt, error, f"처리 여부 조회 실패({check_error})")
                         raise ToolError(f"{error} / 처리 여부 조회 실패: {check_error}") from error
-                self._on_retry(self._service, action, attempt, error, f"다시 시도({verdict.reason})", run_id=run_id, external_id=external_id)
+                self._on_retry(self._service, action, attempt, error, f"다시 시도({verdict.reason})")
 
 
 class RetryingCalendar:
@@ -106,7 +106,7 @@ class RetryingCalendar:
         self._inner, self._r = inner, retrier
 
     def find_event(self, run_id):
-        return self._r.run("find_event", lambda: self._inner.find_event(run_id), run_id=run_id)
+        return self._r.run("find_event", lambda: self._inner.find_event(run_id))
 
     def create_event(self, run_id, employee, kind, start, end, hours):
         found: list[str] = []
@@ -121,14 +121,13 @@ class RetryingCalendar:
             "create_event",
             lambda: self._inner.create_event(run_id, employee, kind, start, end, hours),
             already_done,
-            run_id=run_id,
         )
         return found[-1] if event_id is None and found else event_id
 
     def delete_event(self, event_id):
         # 이미 지운 일정을 다시 지워도 오류가 아니므로(410) 그냥 다시 시도합니다.
         # 지워졌는지는 compensate가 find_event로 다시 확인합니다.
-        return self._r.run("delete_event", lambda: self._inner.delete_event(event_id), external_id=event_id)
+        return self._r.run("delete_event", lambda: self._inner.delete_event(event_id))
 
 
 class RetryingLedger:
@@ -139,19 +138,16 @@ class RetryingLedger:
         return self._r.run("get_balance", lambda: self._inner.get_balance(employee))
 
     def is_deducted(self, run_id):
-        return self._r.run("is_deducted", lambda: self._inner.is_deducted(run_id), run_id=run_id)
+        return self._r.run("is_deducted", lambda: self._inner.is_deducted(run_id))
 
     def deduct(self, run_id, employee, days):
         self._r.run(
-            "deduct", lambda: self._inner.deduct(run_id, employee, days), lambda: self._inner.is_deducted(run_id), run_id=run_id
+            "deduct", lambda: self._inner.deduct(run_id, employee, days), lambda: self._inner.is_deducted(run_id)
         )
 
     def restore(self, run_id, employee, days):
         self._r.run(
-            "restore",
-            lambda: self._inner.restore(run_id, employee, days),
-            lambda: not self._inner.is_deducted(run_id),
-            run_id=run_id,
+            "restore", lambda: self._inner.restore(run_id, employee, days), lambda: not self._inner.is_deducted(run_id)
         )
 
 
@@ -170,7 +166,7 @@ class RetryingNotify:
                 raise
 
         try:
-            return self._r.run("send", call, run_id=run_id)
+            return self._r.run("send", call)
         except _NoRetry as stop:
             raise stop.error from stop.error.__cause__
 
@@ -180,24 +176,6 @@ class _NoRetry(ToolError):
         super().__init__(str(error))
         self.error = error
         self.retryable = False
-
-
-def audit_retries(audit) -> OnRetry:
-    """재시도와 중단을 감사로그(audit.py)에 한 줄씩 남기는 on_retry. 첫 시도에 성공하면 남기지 않습니다."""
-
-    def on_retry(service, action, attempt, error, next_step, run_id=None, external_id=None):
-        audit.write(
-            run_id=run_id,
-            node="retry",
-            tool=service,
-            action=action,
-            external_id=external_id,
-            ok=False,
-            retries=attempt,
-            error=f"{error} → {next_step}",
-        )
-
-    return on_retry
 
 
 def with_retry(tools: Tools, sleep: Callable[[float], None] = time.sleep, on_retry: OnRetry | None = None) -> Tools:

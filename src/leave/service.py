@@ -2,10 +2,12 @@
 
 import threading
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from langgraph.types import Command
 
-from leave.audit import NullAudit, mask
+from leave.audit import NullAudit, mask, safe_error
 from leave.extract import Extractor
 from leave.graph import build_graph
 from leave.state import LeaveState
@@ -13,17 +15,26 @@ from leave.store import RunStore
 from leave.tools.base import ToolError, Tools
 
 
+# 휴가가 잡혀 있거나 잡힐 수 있는 상태. 거절, 실패, 되돌림은 기간이 비어 있으므로 뺍니다.
+ACTIVE = {
+    "WAITING_APPROVAL": "승인 대기",
+    "EXECUTING": "처리 중",
+    "SUCCEEDED": "승인됨",
+    "MANUAL_REQUIRED": "수동 확인 필요",
+}
+
+
 class NotWaitingError(Exception):
     """승인을 기다리는 신청이 아닙니다. 없는 번호이거나 이미 처리됐습니다."""
 
 
 class LeaveService:
-    def __init__(self, tools: Tools, extractor: Extractor, audit=None, store: RunStore | None = None):
-        # audit: 감사로그 (audit.py, 담당 A). 없으면 남기지 않습니다.
+    def __init__(self, tools: Tools, extractor: Extractor, store: RunStore | None = None, audit=None):
         # store가 없으면 메모리에만 둡니다. 파일 저장소를 주면 서버를 껐다 켜도 승인 대기와 신청 기억이 남습니다 (store.py).
-        self.audit = audit or NullAudit()
+        # audit은 이름을 붙여 넘깁니다. 순서로 넘기면 감사로그가 store 자리에 들어갑니다.
         self.store = store or RunStore()
         self.tools = tools
+        self.audit = audit or NullAudit()
         self._checkpointer = self.store.checkpointer()
         self.graph = build_graph(tools, extractor, self._checkpointer, self.audit)
         # invoke마다 durability="sync"를 줍니다. 단계마다 저장이 끝난 뒤 다음 단계로 넘어가야,
@@ -47,9 +58,7 @@ class LeaveService:
         """
         event_id = payload.get("event_id") if isinstance(payload, dict) else None
         if not isinstance(event_id, str) or not event_id:
-            run_id = str(uuid.uuid4())
-            self._log_submit(run_id, payload, "submit", to="RECEIVED")
-            return self._run(run_id, payload)
+            return self._run(str(uuid.uuid4()), payload)
 
         with self._submit_lock:
             run_id = self.store.run_for(event_id)
@@ -70,11 +79,7 @@ class LeaveService:
             if start or resume:
                 self._submitted[run_id] = threading.Event()
 
-        if start:
-            # 흐름이 시작되기 전에 접수부터 남깁니다. 뒤에서 무엇이 터지든 받은 기록은 남아 있어야 합니다.
-            self._log_submit(run_id, payload, "submit", to="RECEIVED")
         if resume:
-            self._log_submit(run_id, payload, "resume", status=self.get(run_id).get("status"))
             try:
                 self.graph.invoke(None, self._config(run_id), durability="sync")
                 return self.get(run_id)
@@ -88,16 +93,11 @@ class LeaveService:
                 running.wait()
             state = self.get(run_id)
             # 처음 신청이 예상하지 못한 오류로 기록 없이 끝났다면 이번 신청을 새로 받습니다.
-            if not state:
-                return self.submit(payload)
-            # 같은 신청을 다시 받은 것도 남깁니다. 새로 실행하지 않았다는 증빙입니다 (T4).
-            self._log_submit(run_id, payload, "duplicate", status=state.get("status"))
-            return state
+            return state if state else self.submit(payload)
 
         try:
             return self._run(run_id, payload)
-        except BaseException as e:
-            self._log_submit(run_id, payload, "submit", to="RECEIVED", ok=False, error=f"예상하지 못한 오류로 접수 취소: {type(e).__name__}")
+        except BaseException:
             # 승인 전 단계는 외부를 바꾸지 않으므로, 예상하지 못한 오류면 기록을 모두 지워 다시 받을 수 있게 합니다.
             # 반쯤 남은 기록을 두면 다시 켤 때 recover가 되살려, 같은 신청이 두 건 승인 대기에 오를 수 있습니다.
             with self._submit_lock:
@@ -107,19 +107,6 @@ class LeaveService:
         finally:
             self._submitted[run_id].set()
 
-    def _log_submit(self, run_id, payload, action, to=None, status=None, ok=True, error=None):
-        self.audit.write(
-            run_id=run_id,
-            event_id=payload.get("event_id") if isinstance(payload, dict) else None,
-            node="submit",
-            **{"from": status},
-            to=to or status,
-            action=action,
-            target=mask(payload.get("employee")) if isinstance(payload, dict) else None,
-            ok=ok,
-            error=error,
-        )
-
     def _stuck_before_approval(self, run_id: str) -> bool:
         """승인 대기 전 단계(입력 확인, AI 읽기)에서 멈춰 다음 단계가 남아 있는지."""
         snapshot = self.graph.get_state(self._config(run_id))
@@ -128,6 +115,16 @@ class LeaveService:
 
     def _run(self, run_id: str, payload: dict) -> LeaveState:
         self.store.add(run_id)  # 이미 있으면 그대로 둡니다
+        # 새 신청일 때만 남깁니다. 같은 신청이 다시 오면 여기까지 오지 않아 접수가 두 번 찍히지 않습니다.
+        self.audit.write(
+            run_id=run_id,
+            event_id=payload.get("event_id") if isinstance(payload, dict) else None,
+            node="submit",
+            to="RECEIVED",
+            action="submit",
+            target=mask(payload.get("employee") if isinstance(payload, dict) else None),
+            ok=True,
+        )
         self.graph.invoke(
             {"run_id": run_id, "payload": payload, "status": "RECEIVED", "completed_steps": []},
             self._config(run_id),
@@ -180,27 +177,25 @@ class LeaveService:
                 results.append((run_id, step, self.get(run_id).get("status", "")))
         return results
 
+    def _log_recover(self, run_id: str, values: dict, step: str, to: str, ok: bool, error: str | None = None) -> None:
+        """다시 켠 뒤 상태를 직접 바꾼 경우에도 한 줄 남깁니다. 흐름을 거치지 않아 로그가 비기 때문입니다."""
+        employee = values.get("payload", {}).get("employee")
+        self.audit.write(
+            run_id=run_id,
+            event_id=values.get("payload", {}).get("event_id"),
+            node="recover",
+            **{"from": values.get("status")},
+            to=to,
+            action=step,
+            target=mask(employee),
+            external_id=values.get("calendar_event_id"),
+            ok=ok,
+            error=safe_error(error, employee),
+        )
+
     def _resume(self, run_id: str, step: str, values: dict) -> None:
         config = self._config(run_id)
         steps = values.get("completed_steps", [])
-        status = values.get("status")
-
-        def log(action, ok=True, error=None, external_id=None, tool=None, to=None):
-            # 건너뛰거나 사람에게 넘긴 단계는 흐름이 실행되지 않아 단계 기록이 남지 않으므로 여기서 남깁니다.
-            self.audit.write(
-                run_id=run_id,
-                event_id=values.get("payload", {}).get("event_id"),
-                node="recover",
-                **{"from": status},
-                to=to or status,
-                tool=tool,
-                action=f"{step}:{action}",
-                target=mask(values.get("payload", {}).get("employee")),
-                external_id=external_id,
-                ok=ok,
-                error=error,
-            )
-
         try:
             if step == "add_calendar":
                 event_id = self.tools.calendar.find_event(run_id)
@@ -208,34 +203,60 @@ class LeaveService:
                     self.graph.update_state(
                         config, {"calendar_event_id": event_id, "completed_steps": steps + ["calendar"]}, as_node="add_calendar"
                     )
-                    log("already_done", external_id=event_id, tool="calendar")
-                else:
-                    log("continue", tool="calendar")
+                    self._log_recover(run_id, values, step, values.get("status", ""), ok=True)
             elif step == "deduct_leave":
                 if self.tools.ledger.is_deducted(run_id):  # 차감은 됐는데 기록 전에 꺼짐: 다시 차감하지 않음
                     self.graph.update_state(config, {"completed_steps": steps + ["ledger"]}, as_node="deduct_leave")
-                    log("already_done", tool="ledger")
-                else:
-                    log("continue", tool="ledger")
+                    self._log_recover(run_id, values, step, values.get("status", ""), ok=True)
             elif step == "notify":
                 # Slack은 보냈는지 조회할 수 없으므로 다시 보내지 않고 사람에게 넘깁니다 (docs/policy.md).
-                error = f"notify: 알림을 보내는 중에 서버가 꺼져 보냈는지 모릅니다 / 남은 일: Slack 채널에서 신청 {run_id}의 승인 알림을 확인하고, 없으면 보내기"
-                self.graph.update_state(config, {"status": "MANUAL_REQUIRED", "error": error}, as_node="notify")
-                log("manual", ok=False, error=error, tool="notify", to="MANUAL_REQUIRED")
+                self.graph.update_state(
+                    config,
+                    {
+                        "status": "MANUAL_REQUIRED",
+                        "error": f"notify: 알림을 보내는 중에 서버가 꺼져 보냈는지 모릅니다 / 남은 일: Slack 채널에서 신청 {run_id}의 승인 알림을 확인하고, 없으면 보내기",
+                    },
+                    as_node="notify",
+                )
+                self._log_recover(run_id, values, step, "MANUAL_REQUIRED", ok=False, error="알림 중 서버가 꺼져 보냈는지 모름")
                 return
-            else:
-                log("continue")
         except ToolError as e:
             # 조회가 안 되면 처리 여부를 모르므로 실패로 두고, 되돌리기 단계가 다시 조회해 정리하게 합니다.
-            error = f"{step}: 다시 켠 뒤 확인 실패: {e}"
-            self.graph.update_state(config, {"status": "FAILED", "error": error}, as_node=step)
-            log("lookup_failed", ok=False, error=error, to="FAILED")
+            self.graph.update_state(config, {"status": "FAILED", "error": f"{step}: 다시 켠 뒤 확인 실패: {e}"}, as_node=step)
+            self._log_recover(run_id, values, step, "FAILED", ok=False, error=f"{step}: 다시 켠 뒤 확인 실패: {e}")
         self.graph.invoke(None, config, durability="sync")
 
     def pending(self, run_id: str) -> dict | None:
         """승인자에게 보여줄 내용. 승인을 기다리지 않으면 None."""
         interrupts = self.graph.get_state(self._config(run_id)).interrupts
-        return interrupts[0].value if interrupts else None
+        if not interrupts:
+            return None
+        value = interrupts[0].value
+        return {**value, "risks": value["risks"] + self._warnings(run_id)}
+
+    def _warnings(self, run_id: str) -> list[str]:
+        """지난 날짜와 겹치는 신청. 막지 않고 승인자에게 알리기만 합니다 (docs/policy.md).
+
+        먼저 온 신청에도 나중 신청이 보이도록, 저장해 두지 않고 볼 때마다 다시 확인합니다.
+        """
+        mine = self.get(run_id)
+        warnings = []
+        if mine["start"] < datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat():
+            warnings.append("지난 날짜의 신청입니다")
+        for other_id in self.run_ids:
+            other = self.get(other_id)
+            if (
+                other_id == run_id
+                or other.get("status") not in ACTIVE
+                or other["payload"]["employee"] != mine["payload"]["employee"]
+                or other["start"] > mine["end"]
+                or other["end"] < mine["start"]
+                or {mine["kind"], other["kind"]} == {"오전 반차", "오후 반차"}
+            ):
+                continue
+            period = other["start"] if other["start"] == other["end"] else f"{other['start']} ~ {other['end']}"
+            warnings.append(f"같은 기간에 다른 신청이 있습니다: {other['kind']} {period} ({ACTIVE[other['status']]})")
+        return warnings
 
     def get(self, run_id: str) -> LeaveState:
         return self.graph.get_state(self._config(run_id)).values

@@ -5,6 +5,7 @@
 """
 
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -70,9 +71,20 @@ def add_page(app: FastAPI, service: LeaveService, approver_name: str, approver_t
 
 
 def _summary(state: LeaveState) -> dict:
-    fields = ("run_id", "status", "kind", "start", "end", "days", "error")
+    fields = ("run_id", "status", "kind", "start", "end", "days")
     return {
         "employee": state["payload"].get("employee"),
         "text": state["payload"].get("text"),
         **{field: state.get(field) for field in fields},
+        "error": _readable(state.get("error")),
     }
+
+
+def _readable(error: str | None) -> str | None:
+    """흐름이 남긴 오류에서 개발용 표현을 뺍니다. 형식은 graph.py의 validate와 plan이 정합니다."""
+    if not error:
+        return error
+    labels = {"event_id": "신청 번호", "employee": "직원 이름", "text": "신청 문장"}
+    if re.fullmatch(r"(event_id|employee|text): \w+(, (event_id|employee|text): \w+)*", error):
+        return "신청 내용을 확인해 주세요: " + ", ".join(labels[item.split(":")[0]] for item in error.split(", "))
+    return error.removeprefix("llm: ")

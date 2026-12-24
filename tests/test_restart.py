@@ -20,7 +20,7 @@ def db(tmp_path):
 
 
 def restart(tools, db):
-    return LeaveService(tools, fake_extractor, store=RunStore(db))
+    return LeaveService(tools, fake_extractor, RunStore(db))
 
 
 def test_waiting_request_can_be_approved_after_restart(db):
@@ -180,7 +180,7 @@ def test_cut_before_waiting_is_brought_to_waiting(db):
     def crashing_llm(text):
         raise Crash("LLM 호출 중에 꺼짐")
 
-    cut = LeaveService(tools, crashing_llm, store=RunStore(db))
+    cut = LeaveService(tools, crashing_llm, RunStore(db))
     cut.store.add("cut-run", PAYLOAD["event_id"])
     with pytest.raises(Crash):
         cut._run("cut-run", PAYLOAD)
@@ -199,7 +199,7 @@ def test_unexpected_error_leaves_nothing_to_revive(db):
         raise Crash("예상하지 못한 오류")
 
     with pytest.raises(Crash):
-        LeaveService(tools, crashing_llm, store=RunStore(db)).submit(PAYLOAD)
+        LeaveService(tools, crashing_llm, RunStore(db)).submit(PAYLOAD)
 
     service = restart(tools, db)
     assert service.recover() == []
@@ -224,7 +224,7 @@ def test_resend_continues_a_request_cut_while_ai_reads(db):
     def crashing_llm(text):
         raise Crash("AI가 읽는 중에 꺼짐")
 
-    cut = LeaveService(tools, crashing_llm, store=RunStore(db))
+    cut = LeaveService(tools, crashing_llm, RunStore(db))
     cut.store.add("cut-run", PAYLOAD["event_id"])
     with pytest.raises(Crash):
         cut._run("cut-run", PAYLOAD)

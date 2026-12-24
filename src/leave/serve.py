@@ -14,10 +14,10 @@ import uvicorn
 from dotenv import load_dotenv
 
 from leave.api import create_app
-from leave.audit import audit_from_env
+from leave.audit import audit_from_env, note_retry
 from leave.faults import Faults, with_faults
 from leave.llm import extractor_from_env
-from leave.retry import audit_retries, with_retry
+from leave.retry import with_retry
 from leave.service import LeaveService
 from leave.store import RunStore
 from leave.tools.airtable import ledger_from_env
@@ -40,11 +40,12 @@ if __name__ == "__main__":
     else:
         tools, extractor = fake_tools(), fake_extractor
     # 순서: 도구 → 실패 장치 → 재시도 (docs/decisions.md의 D5). 가짜 도구에도 재시도를 씌워
-    # 실패 장치를 켜고 T6~T8을 화면에서 그대로 시연할 수 있게 합니다. 재시도와 중단은 감사로그에 남깁니다.
+    # 실패 장치를 켜고 T6~T8을 화면에서 그대로 시연할 수 있게 합니다.
+    # on_retry는 도구를 다시 부를 때마다 세어 그 단계의 감사로그 줄에 붙입니다 (audit.py).
     db = os.environ.get("LEAVE_DB") or ("data/leave-real.sqlite" if real else None)
     store = RunStore(db, mode="real" if real else "fake")
-    tools = with_retry(with_faults(tools, faults), on_retry=audit_retries(audit))
-    service = LeaveService(tools, extractor, audit, store)
+    tools = with_retry(with_faults(tools, faults), on_retry=note_retry)
+    service = LeaveService(tools, extractor, store, audit=audit)
     name, token, secret = (os.environ[key] for key in ("APPROVER_NAME", "APPROVER_TOKEN", "WEBHOOK_SECRET"))
     app = create_app(service, name, token)
     add_webhook(app, service, secret)
