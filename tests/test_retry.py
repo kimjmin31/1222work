@@ -56,7 +56,7 @@ class Recorder:
     def sleep(self, seconds):
         self.sleeps.append(seconds)
 
-    def on_retry(self, service, action, attempt, error, next_step):
+    def on_retry(self, service, action, attempt, error, next_step, run_id=None, external_id=None):
         self.events.append((service, action, attempt, next_step))
 
 

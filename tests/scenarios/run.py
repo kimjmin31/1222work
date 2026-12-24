@@ -25,9 +25,10 @@ from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 
 from leave.api import create_app
+from leave.audit import AuditLog
 from leave.extract import MAX_ATTEMPTS, Extraction
 from leave.faults import Faults, with_faults
-from leave.retry import with_retry
+from leave.retry import audit_retries, with_retry
 from leave.service import LeaveService
 from leave.tools.base import ToolError, Tools
 from leave.tools.fake import fake_extractor, fake_tools
@@ -59,6 +60,8 @@ class Runner:
         self.results: list[dict] = []
         # 시험 하나가 끝날 때마다 같은 이름으로 덮어 저장합니다. 중간에 멈춰도 그때까지의 결과가 남습니다.
         self.name = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{'real' if real else 'fake'}"
+        # 감사로그도 결과 옆에 남깁니다. 신청 번호로 시험마다 어떤 단계를 거쳤는지 따라갈 수 있습니다.
+        self.audit = AuditLog(RESULTS / f"{self.name}.audit.jsonl")
         # T1, T4, T5는 같은 서비스여야 같은 신청 기억과 승인 상태를 공유합니다.
         self.main = self._app(Faults())
 
@@ -80,7 +83,8 @@ class Runner:
 
     def _app(self, faults: Faults, extractor=None):
         # serve.py와 같은 순서: 도구 → 실패 장치 → 재시도
-        service = LeaveService(with_retry(with_faults(self.raw_tools, faults)), extractor or self.extractor)
+        tools = with_retry(with_faults(self.raw_tools, faults), on_retry=audit_retries(self.audit))
+        service = LeaveService(tools, extractor or self.extractor, self.audit)
         app = create_app(service, self.approver, self.token)
         add_webhook(app, service, self.secret)
         return TestClient(app), service
@@ -157,6 +161,7 @@ class Runner:
                 "요청과 응답": log,
                 "시간(초)": times,
                 "메모": list(notes) or None,
+                "감사로그 줄 수": len(self.audit.lines(run_id)) if run_id else None,
             }
         )
         print(f"{sid:5} {'통과' if passed else '실패'}  {actual}")
@@ -305,7 +310,7 @@ class Runner:
         lines = [
             f"# 시나리오 실행 결과 {stamp} ({'실제 API' if self.real else '가짜 도구'})",
             "",
-            f"통과 {passed} / {len(self.results)}. 요청과 응답, 변경 전후 재조회 원본은 같은 이름의 `.json`에 있습니다.",
+            f"통과 {passed} / {len(self.results)}. 요청과 응답, 변경 전후 재조회 원본은 같은 이름의 `.json`, 단계별 감사로그는 `.audit.jsonl`에 있습니다.",
             "",
             "| ID | 시험 | run_id | 예상 | 실제 | 실제 API / Mock | 일부러 낸 실패 | 통과 |",
             "|---|---|---|---|---|---|---|---|",

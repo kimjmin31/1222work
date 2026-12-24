@@ -54,3 +54,4 @@ B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 
 | T1~T8 | 2026-12-24 | C | 결과 파일에 시험별로 | `run.py`로 9개(T5 두 개 포함) 모두 통과. [결과](../tests/scenarios/results/20261224-0920-fake.md) | Mock(가짜 도구), T3 LLM 오류는 가짜 추출기, T6~T8은 A 실패 장치 | 통과 |
 | T4 (재시작) | 2026-12-24 | C | 시험마다 새로 만듦 | 저장 파일(`LEAVE_DB`)을 켜고 신청 → 서버 강제 종료 → 다시 켬 → 같은 신청 재전송은 같은 번호·WAITING_APPROVAL, 그대로 승인해 SUCCEEDED. `tests/test_restart.py` 7개 | Mock(가짜 도구), 웹훅·승인 API 경유 | 통과 |
 | T6 (실행 중 종료) | 2026-12-24 | C | 시험마다 새로 만듦 | 승인 처리 중 Slack을 보낸 직후 프로세스를 강제 종료(`os._exit`) 3번 → 다시 켜면 매번 `notify`에서 멈춘 것으로 남고 Slack 재전송 없이 `MANUAL_REQUIRED`. 등록·차감 중 종료는 조회 후 건너뛰어 일정 1개·차감 1번으로 `SUCCEEDED` (`tests/test_restart.py`) | Mock(가짜 도구) | 통과 |
+| T1~T8 (감사로그 포함) | 2026-12-24 | C | 결과 파일에 시험별로 | A 감사로그를 합친 뒤 `run.py`로 9개 모두 통과. 감사로그 60줄, 재시도·중단 4줄(T6 이미 처리됨, T7·T8 중단). 비밀값·신청 문장·실명 없음. [결과](../tests/scenarios/results/20261224-160109-fake.md) | Mock(가짜 도구), T6~T8은 A 실패 장치 | 통과 |
