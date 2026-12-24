@@ -14,6 +14,7 @@ import uvicorn
 from dotenv import load_dotenv
 
 from leave.api import create_app
+from leave.audit import audit_from_env, note_retry
 from leave.faults import Faults, with_faults
 from leave.llm import extractor_from_env
 from leave.retry import with_retry
@@ -32,6 +33,7 @@ if __name__ == "__main__":
     real = "--real" in sys.argv
     # 실패 장치가 실제 도구를 감쌉니다. C의 재시도는 이 바깥을 감쌉니다 (docs/decisions.md의 D5).
     faults = Faults.from_env()
+    audit = audit_from_env()
     if real:
         tools = Tools(calendar_from_env(), ledger_from_env(), notify_from_env())
         extractor = extractor_from_env()
@@ -39,9 +41,11 @@ if __name__ == "__main__":
         tools, extractor = fake_tools(), fake_extractor
     # 순서: 도구 → 실패 장치 → 재시도 (docs/decisions.md의 D5). 가짜 도구에도 재시도를 씌워
     # 실패 장치를 켜고 T6~T8을 화면에서 그대로 시연할 수 있게 합니다.
+    # on_retry는 도구를 다시 부를 때마다 세어 그 단계의 감사로그 줄에 붙입니다 (audit.py).
     db = os.environ.get("LEAVE_DB") or ("data/leave-real.sqlite" if real else None)
     store = RunStore(db, mode="real" if real else "fake")
-    service = LeaveService(with_retry(with_faults(tools, faults)), extractor, store)
+    tools = with_retry(with_faults(tools, faults), on_retry=note_retry)
+    service = LeaveService(tools, extractor, store, audit=audit)
     name, token, secret = (os.environ[key] for key in ("APPROVER_NAME", "APPROVER_TOKEN", "WEBHOOK_SECRET"))
     app = create_app(service, name, token)
     add_webhook(app, service, secret)
@@ -57,6 +61,7 @@ if __name__ == "__main__":
             print(f"중간에 멈춘 신청 이어서 처리: {run_id} ({step}부터) → {status}")
     if faults.on:
         print(faults.describe())
+    print(f"감사로그: {audit.path}")
     print("신청 화면: http://127.0.0.1:8000")
     print("승인 화면: http://127.0.0.1:8000/approve")
     uvicorn.run(app, host="127.0.0.1", port=8000)
