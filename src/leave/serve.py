@@ -2,7 +2,7 @@
 
 그냥 실행하면 도구와 LLM이 가짜이고, 시험해 볼 신청 한 건을 넣어 둡니다.
 --real을 붙이면 실제 LLM, 캘린더, Airtable, Slack을 씁니다. 승인하면 실제로 바뀝니다.
-.env의 APPROVER_NAME, APPROVER_TOKEN, WEBHOOK_SECRET을 읽고, --real이면 나머지 값도 읽습니다.
+.env의 APPROVER_NAME, APPROVER_TOKEN, WEBHOOK_SECRET, EMPLOYEE_CODES를 읽고, --real이면 나머지 값도 읽습니다.
 --real이면 승인 대기와 신청 기억을 data/leave-real.sqlite에 저장해, 서버를 껐다 켜도 이어집니다 (LEAVE_DB로 바꿈).
 가짜 도구는 메모리에만 두고, LEAVE_DB를 적으면 그 파일에 저장합니다.
 """
@@ -17,6 +17,7 @@ from leave.api import create_app
 from leave.audit import audit_from_env, note_retry
 from leave.faults import Faults, with_faults
 from leave.llm import extractor_from_env
+from leave.login import EmployeeLogin, parse_codes
 from leave.retry import with_retry
 from leave.service import LeaveService
 from leave.store import RunStore
@@ -47,9 +48,10 @@ if __name__ == "__main__":
     tools = with_retry(with_faults(tools, faults), on_retry=note_retry)
     service = LeaveService(tools, extractor, store, audit=audit)
     name, token, secret = (os.environ[key] for key in ("APPROVER_NAME", "APPROVER_TOKEN", "WEBHOOK_SECRET"))
+    employees = EmployeeLogin(parse_codes(os.environ.get("EMPLOYEE_CODES", "")))
     app = create_app(service, name, token)
     add_webhook(app, service, secret)
-    add_page(app, service, name, token, secret, real)
+    add_page(app, service, name, token, secret, employees, real)
     if real:
         print("실제 서비스에 연결했습니다. 승인하면 캘린더, Airtable, Slack이 실제로 바뀝니다.")
     else:

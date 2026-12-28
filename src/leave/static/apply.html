@@ -14,6 +14,24 @@
   </div>
 </header>
 <main class="wrap">
+  <form id="login" class="panel" aria-labelledby="login-title">
+    <h1 id="login-title">직원 로그인</h1>
+    <p class="note">휴가를 신청하려면 이름과 직원 코드를 입력하세요.</p>
+    <label for="employee">직원 이름</label>
+    <div class="field">
+      <svg aria-hidden="true"><use href="/static/icons.svg#user"/></svg>
+      <input id="employee" placeholder="이름을 입력하세요" autocomplete="off" required>
+    </div>
+    <label for="code">직원 코드</label>
+    <div class="field">
+      <svg aria-hidden="true"><use href="/static/icons.svg#lock"/></svg>
+      <input id="code" type="password" placeholder="코드를 입력하세요" autocomplete="off" aria-describedby="code-help" required>
+    </div>
+    <p class="note" id="code-help">이 탭을 닫으면 로그아웃됩니다.</p>
+    <button class="main submit" type="submit">로그인</button>
+    <p class="message" id="loginMessage" role="alert"></p>
+  </form>
+  <div id="signedIn" hidden>
   <div class="banner">
     <h1>휴가 신청</h1>
     <p>휴가 일정을 적어 승인을 요청하세요.</p>
@@ -21,10 +39,9 @@
   <div class="workspace">
     <form id="apply" class="panel" aria-labelledby="apply-title">
       <h2 id="apply-title"><svg aria-hidden="true"><use href="/static/icons.svg#write"/></svg>신청서 작성</h2>
-      <label for="employee">직원 이름</label>
-      <div class="field">
-        <svg aria-hidden="true"><use href="/static/icons.svg#user"/></svg>
-        <input id="employee" value="kim" placeholder="이름을 입력하세요" required>
+      <div class="label-row">
+        <p>신청자 <strong id="me"></strong></p>
+        <button id="logout" type="button"><svg aria-hidden="true"><use href="/static/icons.svg#signout"/></svg>로그아웃</button>
       </div>
       <div class="label-row">
         <label for="text">신청 내용</label>
@@ -43,7 +60,7 @@
     </form>
     <section class="panel history" aria-labelledby="history-title">
       <h2 id="history-title"><svg aria-hidden="true"><use href="/static/icons.svg#history"/></svg>내가 보낸 신청 <span class="count" id="count"></span></h2>
-      <p class="note">이 탭에서 보낸 신청만 보입니다.</p>
+      <p class="note">내 이름으로 접수된 신청만 보입니다.</p>
       <div class="empty" id="empty" hidden>
         <svg aria-hidden="true"><use href="/static/icons.svg#inbox"/></svg>
         <h3>아직 보낸 신청이 없어요</h3>
@@ -52,23 +69,40 @@
       <div id="list" aria-live="polite"></div>
     </section>
   </div>
+  </div>
 </main>
 <script src="/static/common.js"></script>
 <script>
 const LABEL = { ...STATUS, REJECTED: '거절됨', MANUAL_REQUIRED: '관리자 확인 중', COMPENSATED: '처리하지 못함' };
 const EXAMPLE = '2027-01-04부터 2027-01-05까지 쉬겠습니다.';
-let mine = JSON.parse(sessionStorage.getItem('mine') || '[]');
+let token = sessionStorage.getItem('employeeToken') || '';
 let shown = '';
 
 function say(text, ok) { $('message').textContent = text; $('message').className = ok ? 'message ok' : 'message'; }
 
+async function authCall(url, options) {
+  const used = token;
+  try { return await call(url, { ...options, headers: { Authorization: 'Bearer ' + used } }); }
+  catch (e) {
+    if (e.status === 401 && used === token) { logout(); $('loginMessage').textContent = e.message; }
+    throw e;
+  }
+}
+
+function logout() {
+  token = shown = ''; sessionStorage.removeItem('employeeToken'); sessionStorage.removeItem('employeeName');
+  $('list').replaceChildren(); $('text').value = ''; say(''); updateExample();
+  $('signedIn').hidden = true; $('login').hidden = false;
+}
+
 async function refresh() {
-  const found = await Promise.all(mine.map(id => call('/web/requests/' + id).catch(e => { if (e.status !== 404) throw e; })));
-  const next = JSON.stringify(found);
+  const used = token, requests = await authCall('/web/my-requests');
+  if (used !== token) return;
+  $('me').textContent = sessionStorage.getItem('employeeName');
+  $('login').hidden = true; $('signedIn').hidden = false;
+  const next = JSON.stringify(requests);
   if (next === shown) return;
   shown = next;
-  // 서버를 껐다 켜면 예전 신청이 사라지므로 404인 것은 건너뜁니다.
-  const requests = found.filter(Boolean);
   $('empty').hidden = requests.length > 0;
   $('count').textContent = requests.length;
   $('list').replaceChildren(...requests.map(r => card(r, LABEL[r.status] ?? '처리 중', [
@@ -86,14 +120,27 @@ $('example').onclick = () => {
   $('text').focus();
 };
 
+$('login').onsubmit = async e => {
+  e.preventDefault(); $('loginMessage').textContent = '';
+  const button = $('login').querySelector('[type=submit]'), employee = $('employee').value.trim();
+  button.disabled = true;
+  try {
+    ({ token } = await call('/web/login', { method: 'POST', body: JSON.stringify({ employee, code: $('code').value.trim() }) }));
+    sessionStorage.setItem('employeeToken', token); sessionStorage.setItem('employeeName', employee);
+    $('code').value = '';
+    await refresh();
+  } catch (error) { $('loginMessage').textContent = error.message; }
+  button.disabled = false;
+};
+$('logout').onclick = logout;
+
 $('apply').onsubmit = async e => {
   e.preventDefault();
   const button = $('apply').querySelector('[type=submit]');
   button.disabled = true; say('신청 내용을 읽고 있습니다…', true);
   try {
-    const { body, signature } = await call('/web/sign', { method: 'POST', body: JSON.stringify({ employee: $('employee').value.trim(), text: $('text').value.trim() }) });
+    const { body, signature } = await authCall('/web/sign', { method: 'POST', body: JSON.stringify({ text: $('text').value.trim() }) });
     const result = await call('/webhooks/leave', { method: 'POST', body, headers: { 'X-Signature': signature } });
-    mine.unshift(result.run_id); sessionStorage.setItem('mine', JSON.stringify(mine));
     if (result.status === 'WAITING_APPROVAL') { say('휴가 신청을 보냈습니다.', true); $('text').value = ''; updateExample(); }
     else say('신청을 처리하지 못했습니다. ‘내가 보낸 신청’에서 이유를 확인하세요.');
     await refresh();
@@ -105,16 +152,13 @@ showMode().then(real => {
   $('hint').textContent = real ? '반차를 신청할 때는 오전이나 오후를 함께 적어 주세요.' : '날짜는 2027-01-04 형식으로, 반차는 ‘오전 반차’ 또는 ‘오후 반차’로 적어 주세요.';
   $('example').hidden = real;
   updateExample();
-}).catch(e => say(e.message));
-refresh().catch(e => say(e.message));
-// 뒤로 가기로 복원된 화면에도 이 탭에서 새로 보낸 신청을 표시합니다.
+}).catch(e => { $('loginMessage').textContent = e.message; });
+if (token) refresh().catch(e => { $('loginMessage').textContent = e.message; });
+// 뒤로 가기로 복원될 때 로그아웃 전의 신청 목록을 다시 쓰지 않습니다.
 window.addEventListener('pageshow', event => {
-  if (!event.persisted) return;
-  mine = JSON.parse(sessionStorage.getItem('mine') || '[]');
-  updateExample();
-  refresh().catch(e => say(e.message));
+  if (event.persisted) location.reload();
 });
-setInterval(() => { if (mine.length && !document.hidden) refresh().catch(e => say(e.message)); }, 3000);
+setInterval(() => { if (token && !document.hidden && !$('signedIn').hidden) refresh().catch(e => say(e.message)); }, 3000);
 </script>
 </body>
 </html>

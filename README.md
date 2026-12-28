@@ -19,16 +19,16 @@ python -m venv .venv
 
 ### 신청·승인 화면 실행
 
-`.env.example`을 `.env`로 복사해 `APPROVER_TOKEN`과 `WEBHOOK_SECRET`을 정한 뒤 실행합니다. 가짜 도구와 시험용 신청 한 건으로 시작합니다.
+`.env.example`을 `.env`로 복사해 `APPROVER_TOKEN`, `WEBHOOK_SECRET`, `EMPLOYEE_CODES`(직원별 코드)를 정한 뒤 실행합니다. 가짜 도구와 시험용 신청 한 건으로 시작합니다.
 
 ```powershell
 .venv\Scripts\python -m leave.serve
 ```
 
-- 신청: http://127.0.0.1:8000 (로그인 없음. 이 브라우저 탭에서 보낸 신청의 결과만 보임)
+- 신청: http://127.0.0.1:8000 (직원 이름과 `EMPLOYEE_CODES`의 코드로 로그인. 그 직원의 신청만 보임)
 - 승인: http://127.0.0.1:8000/approve (`APPROVER_TOKEN` 값으로 로그인. 전체 신청이 보임)
 
-신청 화면은 직원을 확인하지 않아 다른 사람 이름으로도 신청할 수 있습니다. 그래서 서버는 이 컴퓨터에서만 접속되게 열고, 승인자가 신청자를 확인합니다. API를 직접 부르려면 http://127.0.0.1:8000/docs 를 엽니다.
+신청자 이름은 화면에서 적지 않고 로그인으로 정합니다. 코드를 5번 틀리면 그 이름은 10분 동안 잠깁니다. 서버는 이 컴퓨터에서만 접속되게 열립니다. API를 직접 부르려면 http://127.0.0.1:8000/docs 를 엽니다.
 
 실제 LLM, 캘린더, Airtable, Slack으로 실행하려면 [계정 준비](docs/accounts.md)대로 `.env`를 모두 채우고 `--real`을 붙입니다. 이때는 시험용 신청을 넣지 않으므로 화면이나 아래 웹훅으로 신청합니다. **승인하면 실제로 바뀝니다.**
 

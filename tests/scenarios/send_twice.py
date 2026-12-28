@@ -2,20 +2,25 @@
 
 켜 둔 서버(python -m leave.serve --real)에 실행합니다.
 신청 화면과 leave.webhook은 매번 새 event_id를 만들어 같은 신청이 되지 않으므로,
-/web/sign에서 본문과 서명을 한 번만 받아 저장해 두고 그대로 다시 보냅니다.
+.env의 WEBHOOK_SECRET으로 본문에 한 번만 서명해 저장해 두고 그대로 다시 보냅니다.
 
 1. 승인 전 두 번:  python tests/scenarios/send_twice.py kim "2027-01-04부터 2027-01-05까지 쉬겠습니다"
 2. 승인한 뒤 한 번 더: python tests/scenarios/send_twice.py --again
 
 통과: 세 응답의 run_id가 같고, 승인 뒤 캘린더 일정 1개, Airtable 차감 1줄, Slack 메시지 1건
-받은 본문과 서명은 logs/t4_signed.json에 저장합니다 (Git에 올라가지 않는 폴더).
+보낸 본문과 서명은 logs/t4_signed.json에 저장합니다 (Git에 올라가지 않는 폴더).
 """
 
 import json
+import os
 import sys
+import uuid
 from pathlib import Path
 
 import requests
+from dotenv import load_dotenv
+
+from leave.webhook import sign
 
 SERVER = "http://127.0.0.1:8000"
 SAVED = Path("logs/t4_signed.json")
@@ -38,7 +43,9 @@ if __name__ == "__main__":
         sys.exit(0 if same else 1)
 
     employee, text = sys.argv[1:]
-    signed = requests.post(f"{SERVER}/web/sign", json={"employee": employee, "text": text}, timeout=10).json()
+    load_dotenv(override=True)  # serve.py처럼 .env를 우선합니다
+    body = json.dumps({"event_id": str(uuid.uuid4()), "employee": employee, "text": text})
+    signed = {"body": body, "signature": sign(os.environ["WEBHOOK_SECRET"], body.encode())}
     first, second = send(signed, "1번째"), send(signed, "2번째")
     SAVED.parent.mkdir(exist_ok=True)
     SAVED.write_text(json.dumps(signed | {"run_id": first["run_id"]}, ensure_ascii=False), encoding="utf-8")
