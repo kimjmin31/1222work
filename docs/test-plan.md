@@ -55,3 +55,13 @@ B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 
 | T4 (재시작) | 2026-12-24 | C | 시험마다 새로 만듦 | 저장 파일(`LEAVE_DB`)을 켜고 신청 → 서버 강제 종료 → 다시 켬 → 같은 신청 재전송은 같은 번호·WAITING_APPROVAL, 그대로 승인해 SUCCEEDED. `tests/test_restart.py` 7개 | Mock(가짜 도구), 웹훅·승인 API 경유 | 통과 |
 | T6 (실행 중 종료) | 2026-12-24 | C | 시험마다 새로 만듦 | 승인 처리 중 Slack을 보낸 직후 프로세스를 강제 종료(`os._exit`) 3번 → 다시 켜면 매번 `notify`에서 멈춘 것으로 남고 Slack 재전송 없이 `MANUAL_REQUIRED`. 등록·차감 중 종료는 조회 후 건너뛰어 일정 1개·차감 1번으로 `SUCCEEDED` (`tests/test_restart.py`) | Mock(가짜 도구) | 통과 |
 | T1~T8 (재현) | 2026-12-28 | C | 결과 파일에 시험별로 | 새 폴더에 `72f34f4`를 받아 README대로 설치한 뒤 `run.py`로 9개 모두 통과. [결과](../tests/scenarios/results/20261228-095636-fake.md), [재현 기록](reproduce.md) | Mock(가짜 도구), T6~T8은 A 실패 장치 | 통과 |
+| T1 | 2026-12-24 12:31 | B | 649b1542-7d0e-48e3-ae00-ea5ce5b7c8e6 | `WAITING_APPROVAL` → `SUCCEEDED`. 승인 전 변경 없음, 승인 후 일정 있음·차감 있음, 연차 13 → 11. [결과](../tests/scenarios/results/20261224-123156-real.md) | 실제 API | 통과 |
+| T1 | 2026-12-24 16:04 | B | 40864fa7-6437-4238-aed6-7d21f96a45b2 | `WAITING_APPROVAL` → `SUCCEEDED`. 승인 전 변경 없음, 승인 후 일정 있음·차감 있음, 연차 11 → 9. T1~T8 원본: [결과](../tests/scenarios/results/20261224-160432-real.md) | 실제 API | 통과 |
+| T2 | 2026-12-24 16:04 | B | 5e381d27-7562-4db9-b610-c99134ba473d | `WAITING_APPROVAL` → `REJECTED`. 일정·차감 없음, 연차 9 그대로 | 실제 API | 통과 |
+| T3 | 2026-12-24 16:04 | B | - | 입력 누락 `FAILED`, LLM 형식 오류는 3번 시도 후 `FAILED`. 연차 9 그대로 | 실제 API, LLM 형식 오류는 가짜 추출기 | 통과 |
+| T4 | 2026-12-24 16:04 | B | 40864fa7-6437-4238-aed6-7d21f96a45b2 | T1과 같은 본문을 두 번 더 보냄. 같은 `run_id`와 `SUCCEEDED`, 일정·차감·연차 그대로 | 실제 API | 통과 |
+| T5-1 | 2026-12-24 16:04 | B | 40864fa7-6437-4238-aed6-7d21f96a45b2 | 같은 승인 재전송에 409. 추가 변경 없음 | 실제 API | 통과 |
+| T5-2 | 2026-12-24 16:04 | B | 6bdd84c6-aa50-47f6-8577-de4e695bf1ba | 틀린 토큰에 401, `WAITING_APPROVAL` 유지, 변경 없음. 시험 뒤 거절로 정리 | 실제 API | 통과 |
+| T6 | 2026-12-24 16:04 | B | 12e23dcd-eb3a-4348-9f90-f9aa8f5c5a09 | 일정 등록 뒤 응답 끊김 → 조회로 확인해 `SUCCEEDED`. 캘린더 화면에서 일정 1개 확인, 연차 9 → 7 | 실제 API, 실패 주입: `calendar_timeout` | 통과 |
+| T7 | 2026-12-24 16:05 | B | 343d47f6-1492-4177-aa3a-c337597423ef | 실제로 등록한 일정을 삭제하고 `COMPENSATED`. 재조회에서 일정·차감 없음, 연차 7 그대로 | 실제 API, 실패 주입: `ledger_deduct` | 통과 |
+| T8 | 2026-12-24 16:05 | B | 49d8d982-098c-4499-8a3c-b2efa52d1487 | `MANUAL_REQUIRED`, 일정이 남고 `error`에 남은 일. 캘린더에서 직접 삭제하고 16:15에 다시 조회해 일정·차감 없음, 연차 7 확인 | 실제 API, 실패 주입: `ledger_deduct`, `calendar_delete` | 통과 |
