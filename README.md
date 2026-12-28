@@ -7,6 +7,7 @@
 ## 실행
 
 Python 3.11 이상이 필요합니다. Windows PowerShell 기준입니다.
+`python`을 찾을 수 없다고 나오면(Microsoft Store 바로가기) 첫 줄을 `py -3 -m venv .venv`로 바꿔 실행합니다.
 
 ```powershell
 python -m venv .venv
@@ -87,7 +88,7 @@ $env:FAULT_AT="ledger_deduct"; .venv\Scripts\python -m leave.serve
 AI 형식 오류는 `llm: 추출 실패`만 남기고, 도구가 돌려준 문구에서는 이름을 가립니다.
 원문은 승인 화면과 API에만 남습니다.
 
-`logs/`는 Git에서 제외되어 있습니다. 제출 방법은 [정해야 할 것](docs/decisions.md)의 D3에서 정합니다.
+`logs/`는 Git에서 제외되어 있습니다. 제출용으로 비밀값이 없는 [샘플](docs/audit-sample.jsonl)을 넣었습니다 ([정해야 할 것](docs/decisions.md)의 D3).
 
 ## 남은 일
 
@@ -95,10 +96,11 @@ AI 형식 오류는 `llm: 추출 실패`만 남기고, 도구가 돌려준 문�
 
 | 담당 | 할 일 | 위치 |
 |---|---|---|
-| A | 결과 보고서 | `report.md` (새 파일) |
+| A | 결과 보고서 마무리 (C가 초안 작성, 실제 시험 숫자만 남음) | [report.md](report.md) |
 | A | 보안 점검, `main`에 합치기와 제출 | 태그 `ax1-project4-submit` |
-| B | 실제 서비스로 T1~T8 전체 실행, 다른 컴퓨터에서 재실행 | [시험 계획과 판정표](docs/test-plan.md) |
-| 모두 | 감사로그 제출 방법, 보고서 숫자 기준 | [정해야 할 것](docs/decisions.md)의 D3, D7 |
+| B | 실제 서비스로 T1~T8 전체 실행 (실제 T1도 아직 판정표에 기록 없음) | [시험 계획과 판정표](docs/test-plan.md) |
+| B 외 1명 | B의 `.env`로 실제 서비스 재현 (가짜 도구 재현은 C가 끝냄) | [재현 기록](docs/reproduce.md) |
+| A, B | 감사로그 제출 방법과 보고서 숫자 기준 확인 (C가 제안대로 진행해 둠) | [정해야 할 것](docs/decisions.md)의 D3, D7 |
 
 시험은 A가 T2·T3·T5, B가 T1, C가 T4·T6·T7·T8을 맡습니다. 실제 서비스로 실행한 결과는 [판정표](docs/test-plan.md)에 적습니다.
 
@@ -113,5 +115,6 @@ AI 형식 오류는 `llm: 추출 실패`만 남기고, 도구가 돌려준 문�
 - [운영 절차](docs/runbook.md): 재시도, 수동 복구(`MANUAL_REQUIRED`) 처리 순서
 - [C 시연 대본](docs/demo-c.md): 발표 영상에서 T4·T6·T7·T8과 재시작을 보여 주는 순서
 - [정해야 할 것과 결정 기록](docs/decisions.md)
+- [결과 보고서](report.md), [다른 팀원 재현 기록](docs/reproduce.md), [감사로그 샘플](docs/audit-sample.jsonl)
 - [시험 계획과 판정표](docs/test-plan.md), [시나리오 원본 결과](tests/scenarios/results/) (`tests/scenarios/run.py`로 만듦)
 - [기여 기록](contributions.md)
