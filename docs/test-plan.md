@@ -65,3 +65,12 @@ B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 
 | T6 | 2026-12-24 16:04 | B | 12e23dcd-eb3a-4348-9f90-f9aa8f5c5a09 | 일정 등록 뒤 응답 끊김 → 조회로 확인해 `SUCCEEDED`. 캘린더 화면에서 일정 1개 확인, 연차 9 → 7 | 실제 API, 실패 주입: `calendar_timeout` | 통과 |
 | T7 | 2026-12-24 16:05 | B | 343d47f6-1492-4177-aa3a-c337597423ef | 실제로 등록한 일정을 삭제하고 `COMPENSATED`. 재조회에서 일정·차감 없음, 연차 7 그대로 | 실제 API, 실패 주입: `ledger_deduct` | 통과 |
 | T8 | 2026-12-24 16:05 | B | 49d8d982-098c-4499-8a3c-b2efa52d1487 | `MANUAL_REQUIRED`, 일정이 남고 `error`에 남은 일. 캘린더에서 직접 삭제하고 16:15에 다시 조회해 일정·차감 없음, 연차 7 확인 | 실제 API, 실패 주입: `ledger_deduct`, `calendar_delete` | 통과 |
+| T1 | 2026-12-29 09:18 | B | 8393efdf-f060-4754-9039-6c3ddadb4850 | 최종 코드 `dd447fd`. `WAITING_APPROVAL` → `SUCCEEDED`. 승인 전 변경 없음, 승인 후 일정 있음·차감 있음, 연차 15 → 13. T1~T8 원본: [결과](../tests/scenarios/results/20261229-091834-real.md) | 실제 API | 통과 |
+| T2 | 2026-12-29 09:18 | B | b861a0e0-46bb-4c27-95c9-517f8521a898 | `WAITING_APPROVAL` → `REJECTED`. 일정·차감 없음 | 실제 API | 통과 |
+| T3 | 2026-12-29 09:18 | B | - | 입력 누락 `FAILED`, LLM 형식 오류는 3번 시도 후 `FAILED`. 일정·차감 없음 | 실제 API, LLM 형식 오류는 가짜 추출기 | 통과 |
+| T4 | 2026-12-29 09:18 | B | 8393efdf-f060-4754-9039-6c3ddadb4850 | T1과 같은 본문을 두 번 더 보냄. 같은 `run_id`와 `SUCCEEDED`, 추가 변경 없음 | 실제 API | 통과 |
+| T5-1 | 2026-12-29 09:18 | B | 8393efdf-f060-4754-9039-6c3ddadb4850 | 같은 승인 재전송에 409. 추가 변경 없음 | 실제 API | 통과 |
+| T5-2 | 2026-12-29 09:18 | B | 2cfa98a2-9b26-4725-b532-234f14737ea6 | 틀린 토큰에 401, `WAITING_APPROVAL` 유지, 변경 없음. 시험 뒤 거절로 정리 | 실제 API | 통과 |
+| T6 | 2026-12-29 09:18 | B | 53cb4131-9adb-4f86-84a9-5f20f8fa03a2 | 일정 등록 뒤 응답 끊김 → 조회로 확인해 `SUCCEEDED`. 연차 13 → 11 | 실제 API, 실패 주입: `calendar_timeout` | 통과 |
+| T7 | 2026-12-29 09:18 | B | dba78c5b-4ebf-4b94-83c2-50634b45589f | 실제로 등록한 일정을 삭제하고 `COMPENSATED`. 재조회에서 일정·차감 없음, 연차 11 그대로 | 실제 API, 실패 주입: `ledger_deduct` | 통과 |
+| T8 | 2026-12-29 09:18 | B | abfd9ad0-c572-40cc-9641-c63a1473318c | `MANUAL_REQUIRED`, 일정이 남고 `error`에 남은 일. 캘린더에서 직접 삭제하고 09:33에 다시 조회해 일정·차감 없음, 연차 11 확인 | 실제 API, 실패 주입: `ledger_deduct`, `calendar_delete` | 통과 |
