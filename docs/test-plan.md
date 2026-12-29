@@ -65,3 +65,4 @@ B의 컴퓨터에서 `python -m leave.serve --real`로 켜고, 아래 결과를 
 | T6 | 2026-12-24 16:04 | B | 12e23dcd-eb3a-4348-9f90-f9aa8f5c5a09 | 일정 등록 뒤 응답 끊김 → 조회로 확인해 `SUCCEEDED`. 캘린더 화면에서 일정 1개 확인, 연차 9 → 7 | 실제 API, 실패 주입: `calendar_timeout` | 통과 |
 | T7 | 2026-12-24 16:05 | B | 343d47f6-1492-4177-aa3a-c337597423ef | 실제로 등록한 일정을 삭제하고 `COMPENSATED`. 재조회에서 일정·차감 없음, 연차 7 그대로 | 실제 API, 실패 주입: `ledger_deduct` | 통과 |
 | T8 | 2026-12-24 16:05 | B | 49d8d982-098c-4499-8a3c-b2efa52d1487 | `MANUAL_REQUIRED`, 일정이 남고 `error`에 남은 일. 캘린더에서 직접 삭제하고 16:15에 다시 조회해 일정·차감 없음, 연차 7 확인 | 실제 API, 실패 주입: `ledger_deduct`, `calendar_delete` | 통과 |
+| T1~T8 (실제 재현) | 2026-12-29 14:25 | C | 결과 파일에 시험별로 | B와 다른 컴퓨터에서 B의 `.env`로 `run.py --real`. 9개 모두 통과, 연차 15 → 11(T1, T6). T8 일정은 14:40에 지우고 재조회로 없음 확인. [결과](../tests/scenarios/results/20261229-142535-real.md), [재현 기록](reproduce.md) | 실제 API, T3 LLM 오류는 가짜 추출기, T6~T8은 A 실패 장치 | 통과 |
