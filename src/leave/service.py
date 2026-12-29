@@ -43,6 +43,7 @@ class LeaveService:
         # 같은 신청을 두 번 실행하지 않도록 event_id별 신청 번호를 store에 기억합니다.
         self._submit_lock = threading.Lock()
         self._submitted: dict[str, threading.Event] = {}  # 이 프로그램에서 진행 중인 신청 번호별, 승인 대기까지 끝났는지
+        self._balances: dict[str, float] = {}  # 승인 대기 중에 다시 읽은 남은 연차, 신청 번호별
 
     @property
     def run_ids(self) -> list[str]:
@@ -157,7 +158,10 @@ class LeaveService:
             self.graph.invoke(
                 Command(resume={"approved": approved, "approver": approver}), self._config(run_id), durability="sync"
             )
-            return self.get(run_id)
+            state = self.get(run_id)
+            if state["status"] in ("SUCCEEDED", "MANUAL_REQUIRED"):  # 연차가 줄었거나 줄었을 수 있음
+                self._refresh_balances(state["payload"]["employee"])
+            return state
 
     def recover(self) -> list[tuple[str, str, str]]:
         """서버를 다시 켰을 때, 승인 대기도 아닌데 흐름이 중간에 멈춘 신청을 이어서 끝냅니다.
@@ -175,7 +179,26 @@ class LeaveService:
                 step = snapshot.next[0]
                 self._resume(run_id, step, snapshot.values)
                 results.append((run_id, step, self.get(run_id).get("status", "")))
+            self._refresh_balances()
         return results
+
+    def _refresh_balances(self, employee: str | None = None) -> None:
+        """승인 대기 중인 신청에 보여 줄 남은 연차를 다시 읽습니다. employee가 없으면 모든 직원.
+
+        화면은 3초마다 새로 고치므로 볼 때마다 읽지 않고, 연차가 줄었을 때와 서버를 켤 때만 읽습니다.
+        읽지 못하면 전에 보이던 값을 둡니다. 승인하면 흐름이 어차피 다시 확인합니다.
+        """
+        waiting: dict[str, list[str]] = {}
+        for run_id in self.run_ids:
+            state = self.get(run_id)
+            if state.get("status") == "WAITING_APPROVAL" and employee in (None, state["payload"]["employee"]):
+                waiting.setdefault(state["payload"]["employee"], []).append(run_id)
+        for name, run_ids in waiting.items():
+            try:
+                balance = self.tools.ledger.get_balance(name)
+            except ToolError:
+                continue
+            self._balances.update(dict.fromkeys(run_ids, balance))
 
     def _log_recover(self, run_id: str, values: dict, step: str, to: str, ok: bool, error: str | None = None) -> None:
         """다시 켠 뒤 상태를 직접 바꾼 경우에도 한 줄 남깁니다. 흐름을 거치지 않아 로그가 비기 때문입니다."""
@@ -232,15 +255,18 @@ class LeaveService:
         if not interrupts:
             return None
         value = interrupts[0].value
-        return {**value, "risks": value["risks"] + self._warnings(run_id)}
+        balance = self._balances.get(run_id, value["balance"])
+        return {**value, "balance": balance, "risks": value["risks"] + self._warnings(run_id, balance)}
 
-    def _warnings(self, run_id: str) -> list[str]:
-        """지난 날짜와 겹치는 신청. 막지 않고 승인자에게 알리기만 합니다 (docs/policy.md).
+    def _warnings(self, run_id: str, balance: float) -> list[str]:
+        """부족한 연차, 지난 날짜, 겹치는 신청. 막지 않고 승인자에게 알리기만 합니다 (docs/policy.md).
 
         먼저 온 신청에도 나중 신청이 보이도록, 저장해 두지 않고 볼 때마다 다시 확인합니다.
         """
         mine = self.get(run_id)
         warnings = []
+        if balance < mine["days"]:
+            warnings.append("남은 연차가 부족해 승인해도 처리되지 않습니다")
         if mine["start"] < datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat():
             warnings.append("지난 날짜의 신청입니다")
         for other_id in self.run_ids:

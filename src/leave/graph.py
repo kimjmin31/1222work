@@ -95,9 +95,6 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
 
     def wait_approval(state: LeaveState):
         # 재개하면 이 함수가 처음부터 다시 실행되므로 interrupt 앞에 외부 변경을 넣지 않습니다.
-        risks = ["Slack 알림은 보낸 뒤 되돌릴 수 없습니다"]
-        if state["balance"] < state["days"]:
-            risks.append("남은 연차가 부족해 승인해도 처리되지 않습니다")
         decision = interrupt(
             {
                 "employee": state["payload"]["employee"],
@@ -109,7 +106,7 @@ def build_graph(tools: Tools, extractor: Extractor, checkpointer: BaseCheckpoint
                 "days": state["days"],
                 "balance": state["balance"],
                 "planned": ["캘린더 등록", "연차 차감", "Slack 알림"],
-                "risks": risks,
+                "risks": ["Slack 알림은 보낸 뒤 되돌릴 수 없습니다"],
             }
         )
         status = "EXECUTING" if decision["approved"] else "REJECTED"
