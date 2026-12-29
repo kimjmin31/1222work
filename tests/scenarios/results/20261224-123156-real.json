@@ -1,0 +1,52 @@
+[
+  {
+    "ID": "T1",
+    "시험": "정상 신청 → 승인 → 성공",
+    "run_id": "649b1542-7d0e-48e3-ae00-ea5ce5b7c8e6",
+    "예상": "승인 전 변경 없음, 승인 후 SUCCEEDED, 일정·차감 재조회 확인",
+    "실제": "WAITING_APPROVAL → SUCCEEDED",
+    "통과": true,
+    "실제 API / Mock": "실제 API",
+    "일부러 낸 실패": null,
+    "변경 전": {
+      "신청 전": {
+        "남은 연차": 13
+      },
+      "승인 대기 중": {
+        "남은 연차": 13,
+        "일정 ID": null,
+        "차감 기록": false
+      }
+    },
+    "변경 후": {
+      "남은 연차": 11,
+      "일정 ID": "649b15427d0e48e3ae00ea5ce5b7c8e6",
+      "차감 기록": true
+    },
+    "요청과 응답": [
+      {
+        "요청": "POST /webhooks/leave",
+        "응답": 200,
+        "본문": {
+          "run_id": "649b1542-7d0e-48e3-ae00-ea5ce5b7c8e6",
+          "status": "WAITING_APPROVAL"
+        },
+        "초": 3.08
+      },
+      {
+        "요청": "POST /requests/{run_id}/decision (승인)",
+        "응답": 200,
+        "본문": {
+          "status": "SUCCEEDED",
+          "error": null
+        },
+        "초": 2.95
+      }
+    ],
+    "시간(초)": {
+      "신청~승인 대기": 3.08,
+      "승인~완료": 2.95
+    },
+    "메모": null
+  }
+]

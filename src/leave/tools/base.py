@@ -16,21 +16,26 @@ class CalendarTool(Protocol):
     def find_event(self, run_id: str) -> str | None:
         """이 신청으로 만든 일정의 ID. 없으면 None."""
 
-    def create_event(self, run_id: str, employee: str, start: str, end: str) -> str:
-        """휴가 일정을 등록하고 일정 ID를 돌려줍니다. end 날짜도 휴가에 포함됩니다."""
+    def create_event(
+        self, run_id: str, employee: str, kind: str, start: str, end: str, hours: tuple[str, str] | None
+    ) -> str:
+        """일정을 등록하고 일정 ID를 돌려줍니다. end 날짜도 휴가에 포함됩니다.
+
+        hours가 None이면 종일 일정, ("09:00", "14:00")처럼 있으면 그 시간의 일정입니다 (한국 시간).
+        """
 
     def delete_event(self, event_id: str) -> None: ...
 
 
 class LedgerTool(Protocol):
-    def get_balance(self, employee: str) -> int: ...
+    def get_balance(self, employee: str) -> float: ...
 
     def is_deducted(self, run_id: str) -> bool:
         """이 신청으로 이미 연차를 차감했는지."""
 
-    def deduct(self, run_id: str, employee: str, days: int) -> None: ...
+    def deduct(self, run_id: str, employee: str, days: float) -> None: ...
 
-    def restore(self, run_id: str, employee: str, days: int) -> None:
+    def restore(self, run_id: str, employee: str, days: float) -> None:
         """이 신청이 차감한 일수를 되돌립니다."""
 
 

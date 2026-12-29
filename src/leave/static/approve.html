@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>휴가 승인</title>
+<link rel="stylesheet" href="/static/common.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-row">
+    <div class="brand"><svg aria-hidden="true"><use href="/static/icons.svg#sunrise"/></svg>휴가 관리</div>
+    <span id="mode" hidden><svg aria-hidden="true"><use href="/static/icons.svg#flask"/></svg></span>
+  </div>
+</header>
+<main class="wrap">
+  <form id="login" class="panel" aria-labelledby="login-title">
+    <h1 id="login-title">승인자 로그인</h1>
+    <p class="note">휴가 신청을 검토하려면 승인자 토큰을 입력하세요.</p>
+    <label for="token">승인자 토큰</label>
+    <div class="field">
+      <svg aria-hidden="true"><use href="/static/icons.svg#lock"/></svg>
+      <input id="token" type="password" placeholder="토큰을 입력하세요" autocomplete="off" aria-describedby="token-help" required>
+    </div>
+    <p class="note" id="token-help"><code>.env</code>의 <code>APPROVER_TOKEN</code> 값을 사용합니다.<br>이 탭을 닫으면 토큰이 지워집니다.</p>
+    <button class="main submit" type="submit">로그인</button>
+    <p class="message" id="loginMessage" role="alert"></p>
+  </form>
+  <div id="work" hidden>
+    <div class="banner">
+      <h1>휴가 승인</h1>
+      <p>신청 내역과 남은 연차를 확인하세요.</p>
+    </div>
+    <div class="bar">
+      <h2><svg aria-hidden="true"><use href="/static/icons.svg#list"/></svg>승인 대기 <span class="count" id="count"></span></h2>
+      <button id="logout"><svg aria-hidden="true"><use href="/static/icons.svg#signout"/></svg>로그아웃</button>
+    </div>
+    <p class="message" id="message" role="alert" hidden></p>
+    <div class="panel empty" id="empty" hidden>
+      <svg aria-hidden="true"><use href="/static/icons.svg#inbox"/></svg>
+      <h3>승인할 신청이 없습니다.</h3>
+      <p class="note">새 신청이 들어오면 여기에 표시됩니다.</p>
+    </div>
+    <div id="waiting"></div>
+    <section id="past" hidden>
+      <h2>지난 신청</h2>
+      <div id="done"></div>
+    </section>
+  </div>
+</main>
+<script src="/static/common.js"></script>
+<script>
+const STEPS = { calendar: '캘린더 등록', ledger: '연차 차감', notify: 'Slack 알림' };
+let token = sessionStorage.getItem('token') || '';
+let shown = '';
+const deciding = new Set();
+
+async function authCall(url, options) {
+  try { return await call(url, { ...options, headers: { Authorization: 'Bearer ' + token } }); }
+  catch (e) {
+    if (e.status === 401) { logout(); e.message = '토큰이 맞지 않습니다.'; $('loginMessage').textContent = e.message; }
+    throw e;
+  }
+}
+
+function logout() {
+  token = shown = ''; sessionStorage.removeItem('token');
+  $('waiting').replaceChildren(); $('done').replaceChildren(); $('work').hidden = true; $('login').hidden = false;
+}
+
+function requestCard(r) {
+  const a = r.approval;
+  const box = card(r, STATUS[r.status] ?? '처리 중', [
+    ['기간', period(r, a?.hours)], ['차감', r.days && `${r.days}일`],
+    ['남은 연차', a && `${a.balance}일`], ['처리자', r.approver],
+  ], [
+    ['승인하면', a?.planned.join(', ')], ['주의', a?.risks.join('\n'), 'warning'],
+    ['끝난 작업', !a && r.completed_steps?.map(s => STEPS[s]).join(', ')],
+    ['이유', r.error, 'error'],
+  ]);
+  if (a) {
+    const actions = el('div', null, 'actions'), yes = el('button', '승인', 'main'), no = el('button', '거절');
+    yes.disabled = no.disabled = deciding.has(r.run_id);
+    yes.onclick = () => decide(r.run_id, true, yes, no); no.onclick = () => decide(r.run_id, false, no, yes);
+    actions.append(no, yes); box.querySelector('footer').append(actions);
+  }
+  return box;
+}
+
+async function refresh() {
+  const used = token, requests = await authCall('/web/requests');
+  if (used !== token) return;
+  $('login').hidden = true; $('work').hidden = false; $('message').hidden = true;
+  const next = JSON.stringify(requests);
+  if (next === shown) return;
+  shown = next;
+  const waiting = requests.filter(r => r.approval), done = requests.filter(r => !r.approval);
+  $('empty').hidden = waiting.length > 0; $('past').hidden = !done.length;
+  $('count').textContent = `${waiting.length}건`;
+  $('count').classList.toggle('some', waiting.length > 0);
+  $('waiting').replaceChildren(...waiting.map(requestCard));
+  $('done').replaceChildren(...done.map(requestCard));
+}
+const showError = e => { $('message').textContent = e.message; $('message').hidden = false; };
+
+async function decide(id, approved, pressed, other) {
+  deciding.add(id); pressed.disabled = other.disabled = true; pressed.textContent = '처리 중…';
+  let failed;
+  try { await authCall(`/requests/${id}/decision`, { method: 'POST', body: JSON.stringify({ approved }) }); } catch (e) { failed = e; }
+  deciding.delete(id);
+  if (!token) return;
+  shown = '';
+  await refresh().catch(e => failed ??= e);
+  if (failed) showError(failed);
+}
+
+$('login').onsubmit = async e => {
+  e.preventDefault(); $('loginMessage').textContent = '';
+  const button = $('login').querySelector('[type=submit]');
+  button.disabled = true; button.textContent = '확인 중…';
+  token = $('token').value.trim();
+  try { await refresh(); sessionStorage.setItem('token', token); $('token').value = ''; }
+  catch (error) { token = ''; $('loginMessage').textContent = error.message; }
+  finally { button.disabled = false; button.textContent = '로그인'; }
+};
+$('logout').onclick = logout;
+showMode().catch(e => { $('loginMessage').textContent = e.message; });
+if (token) refresh().catch(e => { $('loginMessage').textContent = e.message; });
+// 뒤로 가기로 복원될 때 로그아웃 전의 승인 목록을 다시 쓰지 않습니다.
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
+// 새 신청이 보이도록 3초마다 다시 읽습니다.
+setInterval(() => { if (token && !document.hidden && !$('work').hidden) refresh().catch(showError); }, 3000);
+</script>
+</body>
+</html>
