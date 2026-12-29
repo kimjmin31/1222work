@@ -75,6 +75,19 @@
 | `SLACK_BOT_TOKEN` | 4번의 토큰 |
 | `SLACK_CHANNEL_ID` | 6번의 ID |
 
+## 4. 나머지 `.env` 값
+
+`--real`로 실행하려면 아래 값도 채웁니다. 승인 토큰, 웹훅 비밀, 직원 코드는 다른 사람이 맞히기 어려운 긴 값으로 직접 정합니다.
+
+| `.env` | 값 |
+|---|---|
+| `OPENAI_API_KEY` | [OpenAI API 키 화면](https://platform.openai.com/api-keys)에서 만든 키. 호출할 때마다 비용이 듭니다 |
+| `OPENAI_MODEL` | 신청 문장을 읽을 모델. `.env.example`의 값을 그대로 써도 됩니다 |
+| `APPROVER_NAME` | 승인자 이름. 감사로그에 남습니다 |
+| `APPROVER_TOKEN` | 승인 화면에 로그인할 때 쓰는 값 |
+| `WEBHOOK_SECRET` | 웹훅 본문에 서명할 때 쓰는 값 |
+| `EMPLOYEE_CODES` | 신청 화면의 직원별 코드. `이름:코드`를 쉼표로 이어 적고, 이름은 Airtable의 `name`과 같게 합니다 |
+
 ## 준비 확인
 
 2026-12-22에 서비스마다 한 번씩 실제로 호출해 확인했습니다. 연동 코드 없이 계정만 확인한 것이라 T1~T8 증빙은 아닙니다.

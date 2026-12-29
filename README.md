@@ -103,7 +103,7 @@ AI 형식 오류는 `llm: 추출 실패`만 남기고, 도구가 돌려준 문�
 
 시험은 A가 T2·T3·T5, B가 T1, C가 T4·T6·T7·T8을 맡습니다. 실제 서비스로 실행한 결과는 [판정표](docs/test-plan.md)에 적습니다.
 
-발표자료는 각자 맡은 부분을 만듭니다. 기여 기록은 노션에 매일 적고, 제출 전에 [contributions.md](contributions.md)에 옮깁니다. 코드 리뷰는 A가 B, B가 C, C가 A의 코드를 봅니다.
+발표자료는 하나로 만듭니다. 기여 기록은 노션에 매일 적고, 제출 전에 [contributions.md](contributions.md)에 옮깁니다. 코드 리뷰는 A가 B, B가 C, C가 A의 코드를 봅니다.
 
 ## 문서
 

@@ -102,7 +102,7 @@
 | Git에 올라간 `.env`, `credentials/`, 저장 파일, `logs/` | 없음. 커밋 기록 전체에도 없음 |
 | 커밋 기록 전체의 키 모양(Slack, OpenAI, Google, Airtable, GitHub, 개인 키, Slack 웹훅) | 없음 |
 | `.env.example` | 모두 `fake-` 값 |
-| 시험 결과 파일(실제 서비스 결과 포함), [감사로그 샘플](docs/audit-sample.jsonl) | 토큰, 서명, 신청 문장, 직원 실명 없음. 이름은 `k**` |
+| 시험 결과 파일(실제 서비스 결과 포함), [감사로그 샘플](docs/audit-sample.jsonl) | 토큰, 서명, 신청 문장, 직원 실명 없음. 감사로그의 이름은 `k**`, 결과 파일에는 가상 직원 이름 `kim`이 그대로 나옴 |
 | 직원 로그인(`login.py`, 12-28 추가) | 직원 코드는 `.env`의 `EMPLOYEE_CODES`에서 읽고 코드에 없음. `.env.example`은 `fake-` 값. 비교는 `secrets.compare_digest` |
 | 참고 | 공개 저장소라 커밋 작성자 메일이 보임. 기록은 고치지 않음 |
 
