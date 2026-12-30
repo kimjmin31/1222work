@@ -96,14 +96,13 @@ AI 형식 오류는 `llm: 추출 실패`만 남기고, 도구가 돌려준 문�
 
 | 담당 | 할 일 | 위치 |
 |---|---|---|
-| A | 결과 보고서 마무리 (C가 초안 작성, B가 실제 시험 숫자를 채움. 도입 판단 확인 필요) | [report.md](report.md) |
-| A | 보안 점검, `main`에 합치기와 제출 | 태그 `ax1-project4-submit` |
-| B 외 1명 | B의 `.env`로 실제 서비스 재현 (가짜 도구 재현은 C가 끝냄) | [재현 기록](docs/reproduce.md) |
+| A | 결과 보고서 마무리 (시험 숫자와 도입 판단 동의는 끝남) | [report.md](report.md) |
+| A | 태그 뒤에 더해진 내용을 보안 점검하고 `main`에 합친 뒤 태그 다시 붙이기 | 태그 `ax1-project4-submit` |
 | A | 감사로그 제출 방법과 보고서 숫자 기준 확인 (C가 제안대로 진행, B는 이의 없음) | [정해야 할 것](docs/decisions.md)의 D3, D7 |
 
 시험은 A가 T2·T3·T5, B가 T1, C가 T4·T6·T7·T8을 맡습니다. 실제 서비스로 실행한 결과는 [판정표](docs/test-plan.md)에 적습니다.
 
-발표자료는 각자 맡은 부분을 만듭니다. 기여 기록은 노션에 매일 적고, 제출 전에 [contributions.md](contributions.md)에 옮깁니다. 코드 리뷰는 A가 B, B가 C, C가 A의 코드를 봅니다.
+발표자료는 하나로 만듭니다. 기여 기록은 노션에 매일 적고, 제출 전에 [contributions.md](contributions.md)에 옮깁니다. 코드 리뷰는 A가 B, B가 C, C가 A의 코드를 봅니다.
 
 ## 문서
 
